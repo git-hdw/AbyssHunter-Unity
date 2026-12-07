@@ -1,74 +1,49 @@
-# 深渊猎手
+# 深渊猎手 · Abyss Hunter
 
-《深渊猎手》（Abyss Hunter）是个人独立完成的 3D 俯视角动作原型。用 Unity 6 LTS 从空场景做到可运行的 Windows 包，覆盖战斗、AI、资源加载、对象池、背包与流程闭环，作为求职作品集项目。
+《深渊猎手》是一款面向 Windows x64 的单人 3D 俯视角暗黑奇幻动作冒险游戏，也是个人作品集项目。猎手携一盏护火灯深入五处遗迹，读敌人的前摇、闪避并反击，寻找核心，再以收集的深渊碎片点亮信标撤离。每次成功撤离解锁下一关，第五关通往终章「长夜尽处」。
 
-**开发接手：** 依次阅读 [长期开发规则](AGENTS.md)、[项目长期知识](Docs/PROJECT_CONTEXT.md) 和 [最新任务交接](Docs/HANDOFF.md)，了解架构约束、验证证据及下一步任务。
+当前源码版本为 **v0.4.3**。历次版本和本轮收官改动见 [更新记录](CHANGELOG.md) · [v0.4.3 版本说明](Docs/releases/v0.4.3.md)。
 
-**当前源码版本为 v0.3.0。** 两关远征支持出战前选择猎剑、重斧或轻弩。首关成功撤离后解锁「裂隙回廊」，挑战守望台与中央浮岛的近战守卫和烬火法师。本机按账号记录通关与最佳用时。[v0.3.0 发布说明](Docs/releases/v0.3.0.md) · [账号与第二关](Docs/accounts-and-depths.md)
+## 五关远征
 
-**运行源码**：用 Unity Hub 打开工程，选择 Unity 6000.3.23f1，安装 Windows Build Support，等待资源导入与编译。打开 `Assets/Scenes/MainMenu.unity` 进入 Play，联网登录后选择关卡与武器。主要依赖为 URP 17.0.1、Input System 1.16.0、AI Navigation 2.0.9、Addressables 2.9.1 和 UGUI 2.0.0。
+| 关卡 | 玩法与场景 | Unity 场景 |
+| --- | --- | --- |
+| 沉没遗迹追猎 | 在断桥和遗迹庭院的三处遭遇中熟悉攻击、闪避与护焰，夺回祭坛核心。 | `SampleScene.unity` |
+| 裂隙回廊 | 穿越浮岛与守望台，处理近战守卫和会拉开距离的烬火法师，也可绕行获取补给。 | `AbyssDepths.unity` |
+| 腐化菌林 | 用护焰驱散孢雾，沿发光栈菌进入采药支路，再挑战两阶段菌林守卫。v0.4.3 重做了菌冠、菌褶、湿苔小径和洞底水面。 | `FungalForest.unity` |
+| 失落圣殿 | 观察并按顺序激活三道门印，应对持盾仪卫和两阶段圣殿守卫，可另寻归灯石龛。残拱、暗铜地纹和日轮铜雕区分内殿的不同空间。 | `LostTemple.unity` |
+| 深渊王座 | 越过余烬长桥，打断召祭并与无灯之王交战，在永夜中用护焰创造反击机会。桥下石构、玄岩断层和断冠背景衬托终战。 | `AbyssThrone.unity` |
 
-**引擎：** Unity 6.3 LTS（URP）  
-**平台：** Windows x64  
-**输入：** Unity Input System  
-**演示视频：** [《深渊猎手》v0.2.0 实机演示（MP4）](https://github.com/git-hdw/AbyssHunter-Unity/releases/download/v0.2.0/AbyssHunter-Demo-v0.2.0.mp4) · [视频与运行包发布页](https://github.com/git-hdw/AbyssHunter-Unity/releases/tag/v0.2.0)
+## 战斗、成长与进度
 
-**运行包：** [下载 Windows x64 v0.2.0](https://github.com/git-hdw/AbyssHunter-Unity/releases/download/v0.2.0/AbyssHunter-Windows-v0.2.0.zip) · [版本介绍与校验文件](https://github.com/git-hdw/AbyssHunter-Unity/releases/tag/v0.2.0)。完整解压后运行 `AbyssHunter.exe`，无须安装 Unity。
+- **战斗**　出发前选择猎剑、双手重斧或轻弩。猎剑可连续接三段攻击，也可蓄力重斩。压准敌人命中时机的完美闪避可回复灯火。普通守卫、重锤、施法者、冲猎者、盾卫和召祭者有各自的攻击节奏。
+- **护火灯**　随身灯照亮遗迹，也能显露隐蔽栈道。主动护焰消耗灯火，可抵挡来袭伤害、驱散孢雾，并打断特定首领招式。
+- **成长**　拾取碎片和药水，完成撤离后可在归途营地将带回的碎片投入体魄或护火灯技能「回烬」。成功过关后可重玩，并保留最佳时间。
+- **存档与界面**　PlayFab 用于登录，通关解锁、最佳用时和训练按账号保存在本机。关卡采用单次远征，退出后重新开始本局。主菜单与暂停菜单提供狩猎手册和主音量设置。
 
-当前为《深渊猎手》展示版，首关名为“沉没遗迹追猎”，采用兜帽猎手与骷髅敌人，并加入随身护火灯、分层深渊环境及归途点火表现。[版本改动记录](CHANGELOG.md)包含功能说明，[环境与微光说明](Docs/abyss-atmosphere.md)记录实现和验证方式。运行包未包含在源码仓库中。
-
-发布说明与验证范围见 [v0.2.0 发布说明](Docs/releases/v0.2.0.md)。在 Unity 中执行 `Tools > 深渊猎手 > 构建 > 构建 Windows 发布版`，会重建 Addressables 并输出到 `Builds/Windows-v<版本号>/`。
-
-## 玩法
-
-- WASD 移动，鼠标左键使用出战武器，空格闪避
-- 菜单、操作说明、战斗提示及结算均为简体中文，内置中文字体
-- 沉没遗迹追猎：入口、守卫庭院、核心祭坛三处空间遭遇，通过断桥探索
-- 普通敌人与重击敌人：观察扇形前摇、躲开锁向落锤、利用后摇击退反击；祭坛为混合编队
-- 清除三处威胁后按 E 取回核心，沿亮起的符文返回入口，首关投入四枚碎片、第二关投入六枚碎片点亮信标，再按 E 撤离
-- 每名敌人必掉一枚深渊碎片，靠近自动拾取；生命药水随机掉落，“I”打开背包后左键点击使用
-- Esc 暂停，结算时 R 重开本关、M 返回选关
-- 本关为单次远征，不提供中途回档；原有玩家数据检查点不适用于关卡任务，已在远征中停用
-
-## 工程结构
-
-```
-Assets/_Game/
-  Scripts/     角色、战斗、敌人、背包、存档、UI
-  Prefabs/     Enemy、拾取物
-  Animations/  PlayerAnimator、EnemyAnimator
-  Materials/   角色、侵蚀裂隙与遗迹材质
-Assets/Scenes/
-  MainMenu.unity      启动场景
-  SampleScene.unity   沉没遗迹追猎
-  AbyssDepths.unity   裂隙回廊
-```
-
-敌人 Prefab 走 Addressables Default Local Group。改 Enemy 后需执行：
-
-`Addressables Groups → Build → New Build → Default Build Script`
-
-## 操作
-
-| 按 键 | 功 能 |
+| 操作 | 按键 |
 | --- | --- |
-| WASD | 移动 |
-| 1 / 2 / 3 | 出发前选择猎剑 / 重斧 / 轻弩 |
-| 鼠标左键 | 使用本局武器攻击 |
-| 空格 | 闪避 |
-| I | 背包 |
-| Esc | 暂停 / 主菜单退出 |
-| R | 结算后重开 |
-| M | 暂停时返回主菜单，结算时返回选关 |
-| Enter | 主菜单开始 |
-| E | 取回核心 / 点亮信标 / 撤离 |
+| 移动与闪避 | WASD、空格 |
+| 攻击、猎剑重斩 | 鼠标左键攻击，猎剑按住右键蓄满后松开 |
+| 释放护焰、交互 | F、E |
+| 背包、暂停 | I、Esc |
+| 出发前选择猎剑、重斧、轻弩 | 1、2、3 |
+| 结算后重开、回到选关 | R、M |
 
-角色外观使用 KayKit Adventurers 2.0 FREE 的兜帽猎手与 Skeletons 1.1 FREE 的骷髅斥候、重锤守卫；两套素材均为 CC0，第三方美术来源与接入方式见 [角色模型说明](Docs/character-models.md)。音效使用程序合成。
+## 从源码运行和构建
 
-重击机制、参数和运行验证见 [战斗说明](Docs/heavy-combat.md)。Unity 菜单 `Tools > 深渊猎手 > Verify heavy combat` 可复现集成检查。
+1. 用 Unity Hub 打开工程，选择 **Unity 6000.3.23f1**，安装 Windows Build Support，并等待资源导入。
+2. 在 `Assets/Scenes/` 打开 `MainMenu.unity`，进入 Play。首次启动需要联网登录或注册 PlayFab 邮箱账号。
+3. 构建 Windows x64 包时，使用 Unity 菜单 `Tools > 深渊猎手 > 构建 > 构建 Windows 发布版`。构建会重建 Addressables，输出到 `Builds/Windows-v<版本号>/`。完整解压运行包后启动 `AbyssHunter.exe`。
 
-关卡流程、素材和验证方式见 [沉没遗迹追猎](Docs/sunken-expedition.md)。
+工程主要使用 URP、Input System、AI Navigation、Addressables 和 UGUI。运行时代码位于 `Assets/_Game/Scripts/`，编辑器、场景生成与构建工具位于 `Assets/_Game/Editor/`。角色和部分遗迹模型使用 CC0 KayKit 资源，中文字体使用 SIL OFL。[项目长期知识](Docs/PROJECT_CONTEXT.md) · [角色模型来源](Docs/character-models.md) · [地牢模型来源与许可](Assets/ThirdParty/KayKitDungeon/SOURCE.md)
 
-## 后续规划
+## 验收记录
 
-v0.4.0 拟优先打磨战斗反馈并探索护火灯交互，再验证新关卡与 Boss 原型。阶段目标和验收边界见 [项目愿景](Docs/PROJECT_VISION.md)。
+- **v0.4.3** 的 Windows x64 正式候选包构建为 0 错误、0 警告，已解压启动至登录界面并正常退出。对应的图形开发包后三关共通过 233 项受控实机检查。
+- **v0.4.2** 的图形开发包此前已从隔离新档连续解锁五关并到达终章，覆盖存档重读与通关后的重玩。
+- **待人工验收**包括正式包真实账号登录后的五关连续试玩、混战手感和听音平衡。
+
+[验收与交接记录](Docs/HANDOFF.md) · [独立包回归方法](Docs/inventory-bundle-regression.md) · [项目愿景与阶段进度](Docs/PROJECT_VISION.md)
+
+早期展示版保留了首关实机演示和运行包。[v0.2.0 GitHub Release](https://github.com/git-hdw/AbyssHunter-Unity/releases/tag/v0.2.0) · [v0.2.0 实机演示视频](https://github.com/git-hdw/AbyssHunter-Unity/releases/download/v0.2.0/AbyssHunter-Demo-v0.2.0.mp4)
