@@ -18,7 +18,7 @@ namespace AbyssHunter.UI
     // Scene-local presentation owner. Gameplay systems remain the source of all HUD/stat data.
     public sealed partial class GamePresentation : MonoBehaviour
     {
-        public enum ScreenState { Menu, Intro, Playing, Paused, Inventory, Finishing, Result, Transition, Login, LevelSelect, WeaponSelect }
+        public enum ScreenState { Menu, Intro, Playing, Paused, Inventory, Finishing, Result, Transition, Login, LevelSelect, WeaponSelect, Camp, Handbook, SoundSettings }
         public static GamePresentation Current { get; private set; }
         public static bool BlocksGameplay => Current != null && Current.State != ScreenState.Playing;
         public ScreenState State { get; private set; }
@@ -28,8 +28,18 @@ namespace AbyssHunter.UI
         private CanvasGroup bannerGroup;
         private Text hpLabel, waveLabel, enemyLabel, timerLabel, lootLabel, dodgeLabel, bannerTitle, bannerSubtitle;
         private Image hpFill, dodgeFill;
+        private Image bossPlate, bossFill;
+        private Text bossTitle;
         private Health health;
         private Text weaponLabel;
+        private LastLight lantern;
+        private Text flameLabel;
+        private Image flameFill;
+        private Text wardLesson;
+        private float wardLessonSuccessUntil;
+        private int displayedCooldown = -1;
+        private int displayedSecond = -1, displayedDistance = -1;
+        private string displayedDirection;
         private PlayerMeleeAttack playerAttack;
         private PlayerMovement player;
         private PlayerInventory inventory;
@@ -45,6 +55,8 @@ namespace AbyssHunter.UI
         private int damageTaken;
         private int resultShards, resultHealth, resultDepth, resultDefeated;
         private float uiTime;
+        private const int MenuFrameRateLimit = 60;
+        private int? previousFrameRate;
         // Loading or resuming the editor must not skip presentation beats in one frame.
         internal static float AnimationDelta => Time.captureFramerate > 0 ? 1f / Time.captureFramerate : Mathf.Min(Time.unscaledDeltaTime, .1f);
 
@@ -52,6 +64,7 @@ namespace AbyssHunter.UI
         private static void Register()
         {
             Current = null;
+            RestoreMasterVolume();
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
@@ -91,6 +104,12 @@ namespace AbyssHunter.UI
             root.anchoredPosition = Vector2.zero;
             if (scene == SceneFlow.MainMenuScene)
             {
+                if (QualitySettings.vSyncCount == 0 &&
+                    (Application.targetFrameRate <= 0 || Application.targetFrameRate > MenuFrameRateLimit))
+                {
+                    previousFrameRate = Application.targetFrameRate;
+                    Application.targetFrameRate = MenuFrameRateLimit;
+                }
                 BuildMenu();
                 if (!SceneFlow.CanEnter(LevelCatalog.All[0]))
                 {
@@ -128,6 +147,7 @@ namespace AbyssHunter.UI
             Button(root,"BeginRun","开始狩猎",90,620,420,BeginRun,true);
             Button(root,"Controls","操作说明",90,690,260,ShowControls);
             Button(root,"Quit","退出游戏",364,690,146,SceneFlow.Quit);
+            Button(root,"Sound settings","声音设置",524,690,168,ShowSoundSettings);
             if (PlayFabAuthentication.Instance.IsSignedIn)
                 Button(root,"SignOut","退出账号",1194,55,320,()=>{PlayFabAuthentication.Instance.SignOut();SceneFlow.LoadMenu();});
             Label(root,"Enter hint","回车键  /  开始游戏",90,764,420,28,15,Muted);
@@ -147,14 +167,38 @@ namespace AbyssHunter.UI
 
         private void ShowControls()
         {
-            ClearModal(); modal=Overlay("狩猎手册", "沿微光深入遗迹，猎杀守卫，夺回核心，再返回入口撤离。");
-            Label(modal,"Controls","W A S D     移动，沿断桥探索三处遗迹\n鼠标左键     使用出发前选定的武器攻击，持弩时指向射击\n空格键        闪避，短暂无敌，可取消尚未命中的攻击\nI 键             打开背包，点击生命药水恢复生命\nE 键            取回核心 / 按关卡要求投入碎片 / 撤离\nEsc 键         暂停或继续；本次远征不提供中途回档",370,369,900,235,23,White);
-            Label(modal,"Tip","橙色扇区提示重击，青色提示反击。碎片靠近自动拾取，用于点亮归途信标。",370,610,900,40,18,Muted);
-            Button(modal,"Close","返回",370,653,350,ClearModal,true);
+            if (State != ScreenState.Menu && State != ScreenState.Paused) return;
+            bool inRun = State == ScreenState.Paused;
+            State = ScreenState.Handbook;
+            ClearModal();
+            modal = Overlay("狩猎手册", inRun ? LevelCatalog.Current.Title + "  /  远征已暂停" : "肃清沿途威胁，夺回核心，带着碎片返回入口。");
+            const string sword = "猎剑　连续点击左键打出三连击。按住右键蓄力，松开重斩。";
+            const string axe = "重斧　左键横扫身前敌人。出手时锁定朝向，先对准目标。";
+            const string crossbow = "轻弩　把鼠标指向目标，点击左键单发射击。";
+            string weapons = !inRun ? sword + "\n" + axe + "\n" + crossbow :
+                playerAttack != null && playerAttack.UsesAxe ? axe :
+                playerAttack != null && playerAttack.UsesCrossbow ? crossbow : sword;
+            Label(modal, "Weapon guide", weapons, 370, 363, 860, inRun ? 40 : 100, 22, Gold);
+            float y = inRun ? 423 : 472;
+            Label(modal, "Field controls",
+                "WASD  移动　　　空格  闪避，可取消尚未命中的攻击\n" +
+                $"敌人攻击即将命中时闪避，最多回复 {LastLight.PerfectDodgeRefund} 点灯火\n" +
+                "F  护焰，消耗半管灯火，在 0.8 秒内挡住一次攻击\n" +
+                "E  与机关、核心或信标交互　　　I  打开背包使用药水", 370, y, 860, 138, 22, White);
+            Label(modal, "Tip", "橙色扇区预警重击，青色提示反击。靠近碎片自动拾取，点亮信标后按 E 撤离。\n狩猎途中可按 Esc 暂停，随时查阅手册。", 370, 620, 860, 62, 18, Muted);
+            Button(modal, "Close", inRun ? "返回暂停菜单" : "返回主菜单", 370, 692, 350, ReturnFromOptions, true);
+        }
+
+        private void ReturnFromOptions()
+        {
+            ClearModal();
+            if (hud != null) BuildPauseMenu();
+            else State = ScreenState.Menu;
         }
 
         private void BuildGame()
         {
+            HitImpactVfx.Warmup();
             if (LevelCatalog.Current.Id == "abyss-depths")
             {
                 returnPath = new NavMeshPath();
@@ -167,6 +211,9 @@ namespace AbyssHunter.UI
             expedition=FindFirstObjectByType<AbyssExpedition>();
             if (player == null || spawner == null) { Debug.LogError("Presentation needs a player and wave spawner."); return; }
             health=player.GetComponent<Health>(); inventory=player.GetComponent<PlayerInventory>();
+            var progress = PlayFabAuthentication.Instance.Progress;
+            if (progress != null)
+                health.ApplyStartingHealthBonus(progress.VitalityRank * AbyssHunter.Save.AccountProgress.VitalityPerRank);
             health.Died+=OnDeath; health.DamageTaken+=OnDamage;
             spawner.WaveStarted+=OnWave; spawner.EnemyDefeated+=OnDefeated;
             if(expedition!=null){expedition.Completed+=OnVictory;expedition.Announced+=ShowAnnouncement;}
@@ -176,16 +223,42 @@ namespace AbyssHunter.UI
             Box(left,"Accent",0,0,4,112,Cyan);
             playerAttack = player.GetComponent<PlayerMeleeAttack>();
             weaponLabel = Label(left,"Name","猎剑  /  生命",22,12,220,30,15,Muted);
-            hpLabel=Label(left,"Health value","100 / 100",190,12,138,30,19,White,TextAnchor.MiddleRight);
+            hpLabel=Label(left,"Health value",$"{health.CurrentHealth} / {health.MaximumHealth}",190,12,138,30,19,White,TextAnchor.MiddleRight);
             Box(left,"Health track",22,56,306,12,new Color(.13f,.23f,.27f));
             hpFill=Box(left,"Health fill",22,56,306,12,Cyan);
-            Label(left,"Health caption","保持战斗，守住微光",22,78,306,26,12,Muted);
+            lantern = player.GetComponentInChildren<LastLight>();
+            if (lantern != null)
+            {
+                lantern.RekindleRank = progress?.RekindleRank ?? 0;
+                flameLabel = Label(left,"Flame ward","F  护焰就绪",22,76,174,28,16,Gold);
+                Box(left,"Flame track",202,87,126,6,new Color(.15f,.18f,.2f));
+                flameFill = Box(left,"Flame energy",202,87,126,6,Gold);
+                Box(left,"Ward cost",264,85,2,10,Panel);
+            }
             var right=Box(hud,"Objective plate",1164,32,400,112,Panel).transform;
             waveLabel=Label(right,"Wave","波次  01 / 03",22,12,306,35,24,White);
             enemyLabel=Label(right,"Remaining","正在准备战斗",22,58,362,30,16,Gold);
             Box(hud,"Run plate",670,32,260,50,Panel);
+            if (expedition != null && expedition.Guardian != null)
+            {
+                bossPlate=Box(hud,"Boss",570,88,460,58,Panel);
+                bossTitle=Label(bossPlate.transform,"Guardian",expedition.Guardian.Title,12,3,436,32,20,White);
+                bossFill=Box(bossPlate.transform,"Vitality",12,40,436,8,Gold);
+                bossPlate.gameObject.SetActive(false);
+            }
             timerLabel=Label(hud,"Timer","用时   00:00",670,32,260,50,20,White,TextAnchor.MiddleCenter);
             lootLabel=Label(hud,"Loot","碎片  00    /    药水  00",40,159,500,32,16,White);
+            health.HealthChanged += UpdateHealthLabel;
+            if (inventory != null) inventory.Changed += UpdateLootLabel;
+            UpdateLootLabel();
+            if (LevelCatalog.Current.Id == "sunken-ruins" && expedition != null && lantern != null)
+            {
+                var lesson = Box(hud, "Ward lesson plate", 36, 213, 430, 84, Panel);
+                Box(lesson.transform, "Accent", 0, 0, 4, 84, Gold);
+                wardLesson = Label(lesson.transform, "Ward lesson", "", 18, 8, 394, 68, 19, Gold);
+                lesson.gameObject.SetActive(false);
+                health.GuardConsumed += OnLessonGuard;
+            }
             var bottom=Box(hud,"Control strip",390,824,820,46,Panel).transform;
             Label(bottom,"Controls","WASD 移动   左键 攻击   空格 闪避   E 交互   I 背包   Esc 暂停",18,0,784,46,16,Muted,TextAnchor.MiddleCenter);
             interactionLabel=Label(hud,"Interaction","",380,753,840,42,23,Gold,TextAnchor.MiddleCenter);
@@ -228,6 +301,8 @@ namespace AbyssHunter.UI
                     if(modal!=null) { if(k.escapeKey.wasPressedThisFrame) ClearModal(); }
                     else if(k.enterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) BeginRun();
                 }
+                else if ((State == ScreenState.Handbook || State == ScreenState.SoundSettings) && k.escapeKey.wasPressedThisFrame) ReturnFromOptions();
+                else if (State == ScreenState.Camp && k.escapeKey.wasPressedThisFrame) ShowLevels();
                 else if(State==ScreenState.WeaponSelect)
                 {
                     if (k.escapeKey.wasPressedThisFrame) BackFromWeapons();
@@ -256,11 +331,26 @@ namespace AbyssHunter.UI
             shownHealth=Mathf.MoveTowards(shownHealth, (float)health.CurrentHealth/health.MaximumHealth,AnimationDelta*1.5f);
             hpFill.rectTransform.sizeDelta=new Vector2(306*shownHealth,12);
             hpFill.color=shownHealth<.3f?Red:Cyan;
-            hpLabel.text=$"{health.CurrentHealth} / {health.MaximumHealth}";
-            timerLabel.text="用时   "+FormatTime(RunSeconds);
+
+            int second=(int)RunSeconds;
+            if (second!=displayedSecond)
+            {
+                displayedSecond=second;
+                timerLabel.text="用时   "+FormatTime(second);
+            }
             if(expedition!=null)
             {
                 waveLabel.text=expedition.Objective;enemyLabel.text=expedition.Detail;
+                if(bossPlate!=null)
+                {
+                    var boss=expedition.Guardian;
+                    if(bossPlate.gameObject.activeSelf!=boss.Engaged) bossPlate.gameObject.SetActive(boss.Engaged);
+                    if(boss.Engaged)
+                    {
+                        bossTitle.text=boss.PhaseTitle;
+                        bossFill.rectTransform.sizeDelta=new Vector2(436f*boss.Vitality.CurrentHealth/boss.Vitality.MaximumHealth,8);
+                    }
+                }
                 interactionLabel.text=expedition.InteractionHint;
                 var target=expedition.Destination;
                 if (spawner.EncounterUnderway)
@@ -272,7 +362,12 @@ namespace AbyssHunter.UI
                     Vector3 delta=target.position-player.transform.position;
                     Vector3 view=Camera.main.transform.InverseTransformDirection(delta);
                     string direction=Mathf.Abs(view.x)>Mathf.Abs(Vector3.Dot(delta,Vector3.forward)) ? (view.x>0?"右方":"左方") : delta.z>0?"前方":"后方";
-                    destinationLabel.text=$"目标 · {direction}  {delta.magnitude:0} 米";
+                    int distance=Mathf.RoundToInt(delta.magnitude);
+                    if (distance!=displayedDistance || direction!=displayedDirection || destinationLabel.text.Length==0)
+                    {
+                        displayedDistance=distance; displayedDirection=direction;
+                        destinationLabel.text=$"目标 · {direction}  {distance} 米";
+                    }
                 }
             }
             else
@@ -280,12 +375,56 @@ namespace AbyssHunter.UI
                 waveLabel.text=$"波次  {spawner.CurrentWave:00} / {spawner.TotalWaves:00}";
                 enemyLabel.text=spawner.CurrentWave==0?"正在准备战斗":spawner.EnemiesLeftInWave>0?$"剩余敌人  {spawner.EnemiesLeftInWave:00}":"本波已清除  /  稍作休整";
             }
-            lootLabel.text=$"碎片  {CountItem(false):00}    /    药水  {CountItem(true):00}";
+
             float ready=player.DodgeReadiness;
             dodgeFill.rectTransform.sizeDelta=new Vector2(188*ready,4);
             weaponLabel.text = playerAttack != null && playerAttack.UsesCrossbow ? "轻弩  /  生命" : playerAttack != null && playerAttack.UsesAxe ? "重斧  /  生命" : "猎剑  /  生命";
-            dodgeLabel.text=ready>=1?"空格  /  闪避就绪":"空格  /  闪避冷却中";
+            if (playerAttack != null && playerAttack.IsCharging)
+                weaponLabel.text = playerAttack.ChargeProgress >= 1 ? "松开右键  /  重斩" : "猎剑  /  蓄力中";
+            dodgeLabel.text = lantern != null && lantern.JustPerfectDodged ? "完美闪避" :
+                ready >= 1 ? "空格  /  闪避就绪" : "空格  /  闪避冷却中";
+            if (lantern != null) UpdateFlameDisplay();
+            if (wardLesson != null) UpdateWardLesson();
             if(bannerGroup!=null) bannerGroup.alpha=Mathf.MoveTowards(bannerGroup.alpha,uiTime<bannerUntil?1:0,AnimationDelta*3);
+        }
+
+        private void OnLessonGuard()
+        {
+            if (spawner.CurrentWave == 1 && spawner.EncounterUnderway && wardLessonSuccessUntil == 0)
+                wardLessonSuccessUntil = RunSeconds + 2.5f;
+        }
+
+        private void UpdateWardLesson()
+        {
+            bool visible = State == ScreenState.Playing && (wardLessonSuccessUntil > RunSeconds ||
+                (wardLessonSuccessUntil == 0 && spawner.CompletedEncounters == 0));
+            var plate = wardLesson.transform.parent.gameObject;
+            if (plate.activeSelf != visible) plate.SetActive(visible);
+            if (!visible) return;
+
+            if (wardLessonSuccessUntil > 0)
+                wardLesson.text = "已挡下一击\n灯火会逐渐恢复";
+            else if (spawner.EncounterUnderway)
+                wardLesson.text = "刀锋亮起并锁向时，按 F 护焰\n护焰可挡下一次来袭伤害";
+            else
+                wardLesson.text = "护火灯\nF 可消耗半管灯火，短暂护身";
+        }
+
+        private void UpdateFlameDisplay()
+        {
+            flameFill.rectTransform.sizeDelta = new Vector2(1.26f * lantern.Energy, 6);
+            int seconds = Mathf.CeilToInt(lantern.CooldownRemaining);
+            if (lantern.JustBlocked && lantern.Rekindled) flameLabel.text = lantern.RekindleRank == 2 ? "回烬  /  灯火 +30" : "回烬  /  灯火 +20";
+            else if (lantern.JustBlocked) flameLabel.text = "护焰  /  已挡下攻击";
+            else if (lantern.WardActive) flameLabel.text = "护焰  /  正在守护";
+            else if (seconds == 0) flameLabel.text = lantern.HasEnergy ? "F  护焰就绪" : "护焰  /  灯火恢复中";
+            else
+            {
+                if (seconds != displayedCooldown) flameLabel.text = $"护焰  /  冷却 {seconds} 秒";
+                displayedCooldown = seconds;
+                return;
+            }
+            displayedCooldown = -1;
         }
 
         private void UpdateReturnGuide()
@@ -326,6 +465,11 @@ namespace AbyssHunter.UI
             destinationLabel.text = "沿桥返回归途信标";
         }
 
+        private void UpdateHealthLabel(int current,int maximum) => hpLabel.text=$"{current} / {maximum}";
+
+        private void UpdateLootLabel() =>
+            lootLabel.text=$"碎片  {CountItem(false):00}    /    药水  {CountItem(true):00}";
+
         private int CountItem(bool potion)
         {
             if (!potion && expedition != null) return expedition.CarriedShards;
@@ -359,10 +503,10 @@ namespace AbyssHunter.UI
             if(!MatchResult.TryEnd()) return;
             // Snapshot before the player's death lifecycle can destroy its inventory.
             resultShards=CountItem(false)+(expedition!=null?expedition.DepositedShards:0); resultHealth=health.CurrentHealth;
-            resultDepth=spawner.CurrentWave; resultDefeated=DefeatedCount;
+            resultDepth=spawner.CurrentWave; resultDefeated=DefeatedCount+(expedition!=null && expedition.Guardian!=null && expedition.Guardian.Defeated ? 1 : 0);
             resultWon=won; State=ScreenState.Finishing;
             if (won && expedition != null && expedition.Extracted && PlayFabAuthentication.Instance.Progress != null)
-                PlayFabAuthentication.Instance.Progress.RecordCompletion(LevelCatalog.Current.Id, RunSeconds);
+                PlayFabAuthentication.Instance.Progress.RecordCompletion(LevelCatalog.Current.Id, RunSeconds, expedition.CarriedShards);
             StartCoroutine(Finish());
         }
         private IEnumerator Finish()
@@ -371,7 +515,8 @@ namespace AbyssHunter.UI
             Time.timeScale=0; State=ScreenState.Result; hud.gameObject.SetActive(false);
             bannerGroup.alpha=0; bannerUntil=0;
             ClearModal();
-            modal=Overlay(resultWon?"携光归来":"微光消逝",resultWon?"深渊核心已回收，归途信标已点亮。猎手，欢迎归来。":"狩猎暂告终结。记住敌人的节奏，再次出发。");
+            bool ending=resultWon && LevelCatalog.Current.Id=="abyss-throne";
+            modal=Overlay(ending?"终章 · 长夜尽处":resultWon?"携光归来":"微光消逝",ending?"王座熄灭了。你带回的火种沿归途次第亮起，照回了沉没遗迹的第一盏灯。":resultWon?"深渊核心已回收，归途信标已点亮。猎手，欢迎归来。":"狩猎暂告终结。记住敌人的节奏，再次出发。");
             Color accent=resultWon?Gold:Red;
             Label(modal,"Result tag",resultWon?"远征成功":"远征失败",370,196,860,34,17,accent);
             Stat(370,"战斗用时",FormatTime(RunSeconds));
@@ -380,10 +525,15 @@ namespace AbyssHunter.UI
             Label(modal,"Detail",$"遭遇 {resultDepth:00} / {spawner.TotalWaves:00}     /     承受伤害 {damageTaken}     /     剩余生命 {resultHealth}",370,550,860,40,17,Muted);
             Button(modal,"Retry","R 键 / 再次狩猎",370,638,270,Restart,true);
             Button(modal,"Menu","M 键 / 返回选关",960,638,270,ReturnToSelection);
-            if (resultWon && LevelCatalog.Current.Id == LevelCatalog.All[0].Id && LevelCatalog.All[1].IsUnlocked)
-                Button(modal,"NextLevel","进入下一关",665,638,270,()=>EnterLevel(LevelCatalog.All[1]));
-            if (PlayFabAuthentication.Instance.Progress != null)
-                Label(modal,"SaveStatus",PlayFabAuthentication.Instance.Progress.Notice,370,590,860,38,17,Muted);
+            var next = System.Array.Find(LevelCatalog.All, level => level.Prerequisite == LevelCatalog.Current.Id);
+            if (resultWon && next != null && SceneFlow.CanEnter(next))
+                Button(modal,"NextLevel","进入下一关",665,638,270,()=>EnterLevel(next));
+            var progress = PlayFabAuthentication.Instance.Progress;
+            if (progress != null)
+            {
+                string status = resultWon ? progress.Notice : "远征失败，随身碎片遗失。";
+                Label(modal,"SaveStatus",$"{status}  营地现有 {progress.BankedShards} 枚。",370,590,860,38,17,Muted);
+            }
             Label(modal,"Footer","深渊猎手   /   最后一束光",370,727,860,30,15,Muted);
             StartCoroutine(FadeIn(modal));
         }
@@ -406,13 +556,20 @@ namespace AbyssHunter.UI
         public void ShowPause()
         {
             if(State!=ScreenState.Playing) return;
-            State=ScreenState.Paused; Time.timeScale=0;
+            Time.timeScale=0;
+            BuildPauseMenu();
+        }
+
+        private void BuildPauseMenu()
+        {
+            State=ScreenState.Paused;
             modal=Overlay("稍作休整","游戏已暂停，准备好后再继续狩猎。");
             Label(modal,"Tag","已暂停  /  "+FormatTime(RunSeconds),370,196,860,34,17,Gold);
             Button(modal,"Resume","Esc 键  /  继续狩猎",370,410,860,Resume,true);
             Button(modal,"Restart","重新开始本局",370,488,860,Restart);
             Button(modal,"Menu","M 键  /  返回主菜单",370,566,860,ReturnToMenu);
-            Label(modal,"Hint","WASD 移动     /     左键攻击     /     空格闪避     /     I 键背包",370,681,860,36,18,Muted);
+            Button(modal,"Pause handbook","狩猎手册  /  武器与操作",370,644,500,ShowControls);
+            Button(modal,"Sound settings","声音设置",888,644,342,ShowSoundSettings);
         }
         public void ShowInventory()
         {
@@ -456,8 +613,12 @@ namespace AbyssHunter.UI
         }
         private void OnDestroy()
         {
+            if (previousFrameRate.HasValue && Application.targetFrameRate == MenuFrameRateLimit)
+                Application.targetFrameRate = previousFrameRate.Value;
             if (accountService != null) accountService.Changed -= OnAccountChanged;
-            if(health!=null) {health.Died-=OnDeath;health.DamageTaken-=OnDamage;}
+            if (inventory != null) inventory.Changed -= UpdateLootLabel;
+            if (health != null && wardLesson != null) health.GuardConsumed -= OnLessonGuard;
+            if(health!=null) {health.HealthChanged-=UpdateHealthLabel;health.Died-=OnDeath;health.DamageTaken-=OnDamage;}
             if(spawner!=null) {spawner.WaveStarted-=OnWave;spawner.EnemyDefeated-=OnDefeated;spawner.AllWavesCompleted-=OnVictory;}
             if(expedition!=null){expedition.Completed-=OnVictory;expedition.Announced-=ShowAnnouncement;}
             if(Current==this) {Current=null;Time.timeScale=1;}

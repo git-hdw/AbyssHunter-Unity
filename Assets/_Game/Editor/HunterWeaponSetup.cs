@@ -12,6 +12,7 @@ namespace AbyssHunter.EditorTools
         public static void Apply()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            ConfigureSwordChain();
             ConfigureAttack("AxeSweep", "Combat Melee/Melee_2H_Attack_Slice", "HunterAxeSweep", .44f, 1.25f);
             ConfigureAttack("CrossbowShot", "Combat Ranged/Ranged_1H_Shoot", "HunterCrossbowShot", .29f, 1.4f);
             const string path = "Assets/_Game/Prefabs/Characters/HunterVisual.prefab";
@@ -55,6 +56,14 @@ namespace AbyssHunter.EditorTools
                 PrefabUtility.SaveAsPrefabAsset(hunter, path);
             }
             finally { PrefabUtility.UnloadPrefabContents(hunter); }
+        }
+
+        [MenuItem("Tools/深渊猎手/角色/接入猎剑连击 %&#x")]
+        public static void ConfigureSwordChain()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            ConfigureAttack("SwordSweep", "Combat Melee/Melee_1H_Attack_Slice_Horizontal", "HunterSwordSweep", .48f, 2f);
+            ConfigureAttack("SwordThrust", "Combat Melee/Melee_1H_Attack_Stab", "HunterSwordThrust", .58f, 2f);
         }
 
         private static GameObject Mount(string model, string name, string material, Transform parent)

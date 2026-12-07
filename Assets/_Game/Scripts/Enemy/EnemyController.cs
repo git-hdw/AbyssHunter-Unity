@@ -23,15 +23,27 @@ namespace AbyssHunter.Enemy
         [SerializeField] private HeavyAttackProfile heavyAttack;
 
         private NavMeshAgent agent;
+        private bool navigationTurns;
         private IDamageable targetDamageable;
         private EnemyState currentState;
         private float nextAttackTime;
         private bool isAlerted;
         private bool attackDamagePending;
+        private const float BladeRecovery = .28f;
+        private const float BladeContactTimeout = .9f;
+        private Vector3 bladeDirection;
+        private float bladeReleaseAt;
+        internal bool BladeCommitted => attackDamagePending && !IsHeavy && caster == null;
         private bool isKnockedBack;
         private Coroutine knockbackCoroutine;
         private Health health;
         private RiftCaster caster;
+        internal TempleShieldbearer Shieldbearer { get; private set; }
+        internal FungalRusher Rusher { get; private set; }
+        internal GraveSummoner Summoner { get; private set; }
+        private const float CasterRetreatRange = 2.7f;
+        private const float CasterRetreatDistance = 1.65f;
+        private const float CasterRetreatDuration = 1.1f;
         private float phaseElapsed;
         private float recoveryBonus;
         private bool recoveryStaggerUsed;
@@ -53,12 +65,17 @@ namespace AbyssHunter.Enemy
         private void Awake()
         {
             agent = GetComponent<NavMeshAgent>();
+            navigationTurns = agent.updateRotation;
             health = GetComponent<Health>();
             caster = GetComponent<RiftCaster>();
+            Shieldbearer = GetComponent<TempleShieldbearer>();
+            Rusher = GetComponent<FungalRusher>();
+            Summoner = GetComponent<GraveSummoner>();
         }
 
         private void OnEnable()
         {
+            if (health != null && !IsHeavy && caster == null) health.Damaged += InterruptWindup;
             nextAttackTime = 0f;
             isAlerted = false;
             phaseElapsed = 0;
@@ -72,7 +89,11 @@ namespace AbyssHunter.Enemy
 
         private void OnDisable()
         {
+            if (health != null) health.Damaged -= InterruptWindup;
             if (caster != null) caster.ResetCast();
+            if (Shieldbearer != null) Shieldbearer.Track(null);
+            if (Rusher != null) Rusher.ResetAttack();
+            if (Summoner != null) Summoner.ResetRite();
             if (knockbackCoroutine != null)
             {
                 StopCoroutine(knockbackCoroutine);
@@ -97,7 +118,15 @@ namespace AbyssHunter.Enemy
 
         public void SetTarget(Transform newTarget, bool alertImmediately = false)
         {
+            if (target != newTarget)
+            {
+                attackDamagePending = false;
+                if (Rusher != null) Rusher.ResetAttack();
+                if (Summoner != null) Summoner.Interrupt();
+                if (currentState == EnemyState.Retreat) ChangeState(EnemyState.Idle);
+            }
             target = newTarget;
+            if (Shieldbearer != null) Shieldbearer.Track(target);
             isAlerted = alertImmediately;
             CacheTargetDamageable();
 
@@ -109,7 +138,7 @@ namespace AbyssHunter.Enemy
 
         private void Update()
         {
-            if (health != null && health.IsDead) return;
+            if (Time.timeScale <= 0 || (health != null && health.IsDead)) return;
             if (IsHeavyAttacking)
             {
                 UpdateHeavyAttack();
@@ -117,6 +146,13 @@ namespace AbyssHunter.Enemy
             }
             if (target == null || isKnockedBack)
             {
+                return;
+            }
+
+            if (Rusher != null && Rusher.Committed)
+            {
+                Rusher.Advance(Time.deltaTime);
+                if (!Rusher.Committed) ChangeState(EnemyState.Chase);
                 return;
             }
 
@@ -132,6 +168,17 @@ namespace AbyssHunter.Enemy
                     break;
                 case EnemyState.Attack:
                     UpdateAttack(distanceToTarget);
+                    break;
+                case EnemyState.Recovery:
+                    phaseElapsed += Time.deltaTime;
+                    if (phaseElapsed >= (Shieldbearer != null ? TempleShieldbearer.RecoveryDuration : BladeRecovery))
+                        ChangeState(EnemyState.Chase);
+                    break;
+                case EnemyState.Retreat:
+                    phaseElapsed += Time.deltaTime;
+                    if (!agent.isOnNavMesh || phaseElapsed >= CasterRetreatDuration ||
+                        (!agent.pathPending && (!agent.hasPath || agent.remainingDistance <= agent.stoppingDistance + .1f)))
+                        ChangeState(EnemyState.Attack);
                     break;
             }
         }
@@ -149,6 +196,12 @@ namespace AbyssHunter.Enemy
             if (!isAlerted && distanceToTarget > detectionRange * 1.25f)
             {
                 ChangeState(EnemyState.Idle);
+                return;
+            }
+
+            if (Rusher != null && Rusher.TryBegin(targetDamageable as Health))
+            {
+                ChangeState(EnemyState.Attack);
                 return;
             }
 
@@ -173,7 +226,13 @@ namespace AbyssHunter.Enemy
 
         private void UpdateAttack(float distanceToTarget)
         {
-            bool committedCast = caster != null && caster.IsCharging;
+            if (BladeCommitted)
+            {
+                // Finish the committed swing even when the hunter sidesteps out of reach.
+                if (Time.time >= bladeReleaseAt + BladeContactTimeout) ChangeState(EnemyState.Recovery);
+                return;
+            }
+            bool committedCast = (caster != null && caster.IsCharging) || (Summoner != null && Summoner.Preparing);
             if (!committedCast && (distanceToTarget > attackRange || (caster != null && !caster.CanSee(target))))
             {
                 if (caster != null) caster.Interrupt();
@@ -183,17 +242,49 @@ namespace AbyssHunter.Enemy
 
             if (caster != null)
             {
+                if (Summoner != null && (Summoner.Preparing ||
+                    (!caster.IsCharging && !caster.InFlight && Summoner.TryBegin(targetDamageable as Health)))) return;
+                if (distanceToTarget <= CasterRetreatRange && caster.CanRetreat && TryRetreatFromTarget()) return;
                 if (!caster.IsCharging) FaceTarget();
                 if (caster.TryBegin(target)) Attacked?.Invoke();
                 return;
             }
+            if (Shieldbearer != null && !Shieldbearer.CanStrike) return;
             FaceTarget();
 
-            if (Time.time >= nextAttackTime)
+            Vector3 offset = Vector3.ProjectOnPlane(target.position - transform.position, Vector3.up);
+            if (Time.time >= nextAttackTime && Vector3.Angle(transform.forward, offset) <= 18f)
             {
+                bladeDirection = transform.forward;
+                bladeReleaseAt = Time.time;
                 nextAttackTime = Time.time + attackCooldown;
                 attackDamagePending = true;
                 Attacked?.Invoke();
+            }
+        }
+
+        private bool TryRetreatFromTarget()
+        {
+            caster.ConsumeRetreat();
+            if (!agent.isOnNavMesh) return false;
+            Vector3 away = Vector3.ProjectOnPlane(transform.position - target.position, Vector3.up).normalized;
+            if (away == Vector3.zero) return false;
+
+            var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
+            Vector3 origin = agent.nextPosition - Vector3.up * agent.baseOffset;
+            if (!TryStep(away) &&
+                !TryStep(Quaternion.AngleAxis(45, Vector3.up) * away) &&
+                !TryStep(Quaternion.AngleAxis(-45, Vector3.up) * away))
+                return false;
+            ChangeState(EnemyState.Retreat);
+            return true;
+
+            bool TryStep(Vector3 direction)
+            {
+                Vector3 intended = origin + direction * CasterRetreatDistance;
+                // A short backwards path must stay on this platform for the whole step.
+                return NavMesh.SamplePosition(intended, out var point, .35f, filter) &&
+                    !agent.Raycast(point.position, out _) && agent.SetDestination(point.position);
             }
         }
 
@@ -201,21 +292,25 @@ namespace AbyssHunter.Enemy
         {
             // Heavy impacts and crystal projectiles resolve independently of melee clip events.
             if (IsHeavy || caster != null || !isActiveAndEnabled || (health != null && health.IsDead)) return;
-            if (!attackDamagePending || target == null)
+            if (!attackDamagePending || target == null || Time.timeScale <= 0)
             {
                 return;
             }
 
-            attackDamagePending = false;
-
-            if (currentState != EnemyState.Attack ||
-                Vector3.Distance(transform.position, target.position) >
-                attackRange * 1.25f)
+            ChangeState(EnemyState.Recovery);
+            Vector3 offset = target.position - transform.position;
+            if (offset.magnitude > attackRange * 1.25f ||
+                Vector3.Angle(bladeDirection, Vector3.ProjectOnPlane(offset, Vector3.up)) > 48f ||
+                HasSolidCover())
             {
                 return;
             }
 
-            targetDamageable?.TakeDamage(damage);
+            Health victim = targetDamageable as Health;
+            int previousHealth = victim != null ? victim.CurrentHealth : 0;
+            if (victim != null) victim.TakeCombatHit(damage);
+            else targetDamageable?.TakeDamage(damage);
+            if (victim != null && victim.CurrentHealth == previousHealth) return;
             HitImpactVfx.Spawn(
                 target.position + Vector3.up * 1.2f,
                 new Color(1f, 0.32f, 0.22f, 1f));
@@ -227,6 +322,17 @@ namespace AbyssHunter.Enemy
             float duration)
         {
             TryApplyKnockback(direction, distance, duration);
+        }
+
+        private void InterruptBlade()
+        {
+            if (BladeCommitted) ChangeState(EnemyState.Recovery);
+        }
+
+        private void InterruptWindup()
+        {
+            InterruptBlade();
+            if (Rusher != null) Rusher.InterruptWindup();
         }
 
         public bool TryApplyKnockback(Vector3 direction, float distance, float duration)
@@ -265,6 +371,10 @@ namespace AbyssHunter.Enemy
         {
             isKnockedBack = true;
             if (caster != null) caster.Interrupt();
+            if (Summoner != null) Summoner.Interrupt();
+            if (Rusher != null) Rusher.InterruptMovement();
+            if (currentState == EnemyState.Retreat) ChangeState(EnemyState.Attack);
+            InterruptBlade();
             attackDamagePending = false;
 
             if (agent.isOnNavMesh)
@@ -301,6 +411,7 @@ namespace AbyssHunter.Enemy
         {
             currentState = newState;
             phaseElapsed = 0;
+            if (newState == EnemyState.Attack && Shieldbearer != null) Shieldbearer.Brace();
 
             if (newState != EnemyState.Attack)
             {
@@ -313,9 +424,11 @@ namespace AbyssHunter.Enemy
 
         private void SetAgentMotion()
         {
+            if (!IsHeavy && caster == null && agent != null)
+                agent.updateRotation = navigationTurns && currentState != EnemyState.Attack && currentState != EnemyState.Recovery;
             if (agent != null && agent.isOnNavMesh)
             {
-                agent.isStopped = currentState != EnemyState.Chase;
+                agent.isStopped = currentState != EnemyState.Chase && currentState != EnemyState.Retreat;
 
                 if (agent.isStopped)
                 {
@@ -355,7 +468,13 @@ namespace AbyssHunter.Enemy
 
         private void CommitHeavyStrike()
         {
-            if (target == null || !IsInsideHeavySector(target.position)) return;
+            if (target == null || !IsInsideHeavySector(target.position) || HasSolidCover()) return;
+            if (targetDamageable is Health victim) victim.TakeCombatHit(heavyAttack.damage);
+            else targetDamageable?.TakeDamage(heavyAttack.damage);
+        }
+
+        private bool HasSolidCover()
+        {
             Vector3 origin = transform.position + Vector3.up * .5f;
             Vector3 offset = target.position + Vector3.up * .5f - origin;
             int count = Physics.RaycastNonAlloc(origin, offset.normalized, obstructionHits,
@@ -364,9 +483,9 @@ namespace AbyssHunter.Enemy
             {
                 var hit = obstructionHits[i].collider;
                 if (hit.transform.root != transform.root && hit.transform.root != target.root &&
-                    hit.GetComponentInParent<Health>() == null) return;
+                    hit.GetComponentInParent<Health>() == null) return true;
             }
-            targetDamageable?.TakeDamage(heavyAttack.damage);
+            return false;
         }
 
         private void FaceTarget()

@@ -145,7 +145,7 @@ namespace AbyssHunter.EditorTools
 
         internal static Transform Place(Transform parent, string name, Vector3 position, Vector3 size)
         {
-            var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(Output + "/" + name + ".prefab"));
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(Output + "/" + name + ".prefab"),parent.gameObject.scene);
             go.transform.SetParent(parent, false);
             var visual = go.transform.Find("VisualRoot");
             var renderers = go.GetComponentsInChildren<Renderer>();

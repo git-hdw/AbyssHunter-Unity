@@ -32,8 +32,22 @@ namespace AbyssHunter.Combat
         private AbyssHunter.Character.PlayerMovement movement;
         private Health health;
 
+        [SerializeField, Min(0f)] private float swordChainGrace = .35f;
+        [SerializeField, Min(1)] private int thrustDamage = 36;
+        private float swordChainDeadline;
+        public int SwordStep { get; private set; }
+        private enum HeavyPhase { Ready, Charging, Swing }
+        private HeavyPhase heavyPhase;
+        private float phaseStarted;
+        private const float ChargeTime = .55f;
+        public const float HeavyWindupPose = .18f; // Seconds into SwordSweep, whose contact is at .48.
+        private const float HeavyContactDelay = (.48f - HeavyWindupPose) / 2f;
+        public bool IsCharging => heavyPhase == HeavyPhase.Charging;
+        public bool IsHeavySwing => heavyPhase == HeavyPhase.Swing;
+        public float ChargeProgress => IsCharging ? Mathf.Clamp01((Time.time - phaseStarted) / ChargeTime) : 0;
+
         private HunterWeapons weapons;
-        public bool HoldsAttackFacing => (attackDamagePending || releaseAfterPose) && (UsesAxe || UsesCrossbow);
+        public bool HoldsAttackFacing => IsHeavySwing || (attackDamagePending || releaseAfterPose) && (UsesAxe || UsesCrossbow);
         public bool UsesAxe => weapons != null && weapons.UsesAxe;
         [SerializeField, Min(1)] private int axeDamage = 42;
         [SerializeField, Min(.1f)] private float axeCooldown = .92f;
@@ -55,19 +69,34 @@ namespace AbyssHunter.Combat
         private void OnEnable()
         {
             if (movement != null) movement.DodgeStarted += CancelAttack;
-            if (health != null) health.Died += CancelAttack;
+            if (health != null)
+            {
+                health.Died += CancelAttack;
+                health.Damaged += InterruptSword;
+            }
         }
 
         private void OnDisable()
         {
             if (movement != null) movement.DodgeStarted -= CancelAttack;
-            if (health != null) health.Died -= CancelAttack;
+            if (health != null)
+            {
+                health.Died -= CancelAttack;
+                health.Damaged -= InterruptSword;
+            }
             StopBolt();
             CancelAttack();
         }
 
+        private void InterruptSword()
+        {
+            if (!UsesAxe && !UsesCrossbow) CancelAttack();
+        }
+
         private void CancelAttack()
         {
+            heavyPhase = HeavyPhase.Ready;
+            SwordStep = 0;
             releaseAfterPose = false;
             attackDamagePending = false;
             queuedAttackUntil = float.NegativeInfinity;
@@ -76,14 +105,16 @@ namespace AbyssHunter.Combat
 
         private void Update()
         {
-            if (AbyssHunter.UI.GamePresentation.BlocksGameplay || AbyssHunter.UI.MatchResult.HasEnded)
+            if (AbyssHunter.UI.GamePresentation.BlocksGameplay || AbyssHunter.UI.MatchResult.HasEnded || (health != null && health.IsDead))
             {
+                if (heavyPhase != HeavyPhase.Ready) CancelAttack();
                 queuedAttackUntil = float.NegativeInfinity;
                 clickedCollider = null;
                 return;
             }
             AdvanceBolt();
             Mouse mouse = Mouse.current;
+            if (UpdateHeavyAttack(mouse)) return;
             if (mouse != null && mouse.leftButton.wasPressedThisFrame)
             {
                 queuedAttackUntil = Time.time + inputBufferTime;
@@ -104,7 +135,19 @@ namespace AbyssHunter.Combat
 
         private void PerformAttack()
         {
-            nextAttackTime = Time.time + (UsesCrossbow ? shotCooldown : UsesAxe ? axeCooldown : attackCooldown);
+            float cooldown = attackCooldown;
+            if (UsesCrossbow || UsesAxe)
+            {
+                SwordStep = 0;
+                cooldown = UsesCrossbow ? shotCooldown : axeCooldown;
+            }
+            else
+            {
+                SwordStep = Time.time <= swordChainDeadline && SwordStep < 3 ? SwordStep + 1 : 1;
+                if (SwordStep == 3) cooldown += .24f;
+                swordChainDeadline = Time.time + cooldown + swordChainGrace;
+            }
+            nextAttackTime = Time.time + cooldown;
 
             if (UsesCrossbow) AimShot();
             else if (!FaceAttackTarget())
@@ -117,6 +160,40 @@ namespace AbyssHunter.Combat
             Attacked?.Invoke();
         }
 
+        private bool UpdateHeavyAttack(Mouse mouse)
+        {
+            if (IsHeavySwing)
+            {
+                if (Time.time - phaseStarted >= HeavyContactDelay)
+                {
+                    heavyPhase = HeavyPhase.Ready;
+                    DealMeleeDamage(58);
+                }
+                return true;
+            }
+            if (IsCharging)
+            {
+                if (mouse != null && mouse.rightButton.isPressed) return true;
+                bool release = mouse != null && mouse.rightButton.wasReleasedThisFrame && ChargeProgress >= 1;
+                CancelAttack();
+                if (release)
+                {
+                    if (!FaceAttackTarget()) FaceMousePointer();
+                    heavyPhase = HeavyPhase.Swing;
+                    phaseStarted = Time.time;
+                    nextAttackTime = Time.time + .85f;
+                    Attacked?.Invoke();
+                }
+                return true;
+            }
+            if (UsesAxe || UsesCrossbow || mouse == null || !mouse.rightButton.wasPressedThisFrame ||
+                Time.time < nextAttackTime || attackDamagePending || (movement != null && movement.IsDodging)) return false;
+            CancelAttack();
+            heavyPhase = HeavyPhase.Charging;
+            phaseStarted = Time.time;
+            return true;
+        }
+
         public void ApplyAttackDamage()
         {
             if (!attackDamagePending || (movement != null && movement.IsDodging) ||
@@ -127,6 +204,11 @@ namespace AbyssHunter.Combat
 
             attackDamagePending = false;
             if (UsesCrossbow) { releaseAfterPose = true; return; }
+            DealMeleeDamage(UsesAxe ? axeDamage : SwordStep == 3 ? thrustDamage : damage);
+        }
+
+        private void DealMeleeDamage(int hitDamage)
+        {
             Vector3 attackPosition = GetAttackPosition();
             damagedTargets.Clear();
             bool hitAnyTarget = false;
@@ -151,12 +233,16 @@ namespace AbyssHunter.Combat
                 IDamageable damageable = hit.GetComponentInParent<IDamageable>();
                 if (damageable != null && damagedTargets.Add(damageable))
                 {
+                    var defender = hit.GetComponentInParent<EnemyController>();
+                    if (defender != null && defender.Shieldbearer != null &&
+                        defender.Shieldbearer.TryBlock(transform.position - defender.transform.position)) continue;
+
                     Health targetHealth = hit.GetComponentInParent<Health>();
                     int previousHealth = targetHealth != null
                         ? targetHealth.CurrentHealth
                         : 1;
 
-                    damageable.TakeDamage(UsesAxe ? axeDamage : damage);
+                    damageable.TakeDamage(hitDamage);
 
                     bool dealtDamage = targetHealth == null ||
                         targetHealth.CurrentHealth < previousHealth;
@@ -165,7 +251,7 @@ namespace AbyssHunter.Combat
                         hitAnyTarget = true;
                         killedAnyTarget |= targetHealth != null &&
                             targetHealth.IsDead;
-                        bool counter = KnockbackStaggeredHeavy(hit, damageable);
+                        bool counter = KnockbackStaggeredHeavy(defender, damageable);
                         staggeredHeavy |= counter;
                         // Sample the guard's sword-facing surface; the attack sphere centre can be inside its body.
                         Vector3 impactPosition = counter
@@ -186,7 +272,7 @@ namespace AbyssHunter.Combat
             Debug.DrawLine(transform.position, attackPosition, Color.red, attackCooldown);
         }
 
-        private bool KnockbackStaggeredHeavy(Collider hit, IDamageable damageable)
+        private bool KnockbackStaggeredHeavy(EnemyController enemy, IDamageable damageable)
         {
             float distance = UsesAxe ? axeKnockback : knockbackDistance;
             if (distance <= 0f ||
@@ -195,7 +281,6 @@ namespace AbyssHunter.Combat
                 return false;
             }
 
-            EnemyController enemy = hit.GetComponentInParent<EnemyController>();
             if (enemy == null)
             {
                 return false;

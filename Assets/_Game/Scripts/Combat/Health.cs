@@ -10,11 +10,17 @@ namespace AbyssHunter.Combat
         [SerializeField, Min(0f)] private float destroyDelay = 1f;
 
         public int CurrentHealth { get; private set; }
-        public int MaximumHealth => maximumHealth;
+        private int expeditionBonus;
+        public int MaximumHealth => maximumHealth + expeditionBonus;
         public bool IsDead => CurrentHealth <= 0;
         public bool IsInvulnerable { get; private set; }
+        private float guardUntil = float.NegativeInfinity;
+        private float perfectDodgeUntil = float.NegativeInfinity;
+        public bool HasGuard => Time.time < guardUntil;
 
         public event Action<int, int> HealthChanged;
+        public event Action GuardConsumed;
+        internal event Action PerfectDodged;
         public event Action Damaged;
         public event Action<int> DamageTaken;
         public event Action<int> Healed;
@@ -22,20 +28,51 @@ namespace AbyssHunter.Combat
 
         private void Awake()
         {
-            CurrentHealth = maximumHealth;
+            CurrentHealth = MaximumHealth;
         }
 
-        public void TakeDamage(int damage)
+        // Runtime-built actors call this while inactive, before Awake fills their health.
+        internal void ConfigureBaseHealth(int amount) => maximumHealth = Mathf.Max(1, amount);
+
+        internal void ApplyStartingHealthBonus(int bonus)
         {
-            if (damage <= 0 || IsDead || IsInvulnerable)
+            expeditionBonus = Mathf.Max(0, bonus);
+            CurrentHealth = MaximumHealth;
+            HealthChanged?.Invoke(CurrentHealth, MaximumHealth);
+        }
+
+        public void TakeDamage(int damage) => ApplyDamage(damage, false);
+
+        internal void TakeCombatHit(int damage) => ApplyDamage(damage, true);
+
+        private void ApplyDamage(int damage, bool canPerfectDodge)
+        {
+            if (damage <= 0 || IsDead)
             {
+                return;
+            }
+
+            if (IsInvulnerable)
+            {
+                if (canPerfectDodge && Time.time < perfectDodgeUntil)
+                {
+                    perfectDodgeUntil = float.NegativeInfinity;
+                    PerfectDodged?.Invoke();
+                }
+                return;
+            }
+
+            if (HasGuard)
+            {
+                ClearGuard();
+                GuardConsumed?.Invoke();
                 return;
             }
 
             int previousHealth = CurrentHealth;
             CurrentHealth = Mathf.Max(0, CurrentHealth - damage); //保证血条的下限是0
             int appliedDamage = previousHealth - CurrentHealth;
-            HealthChanged?.Invoke(CurrentHealth, maximumHealth);
+            HealthChanged?.Invoke(CurrentHealth, MaximumHealth);
             Damaged?.Invoke();
             DamageTaken?.Invoke(appliedDamage);
 
@@ -50,20 +87,30 @@ namespace AbyssHunter.Combat
         public void SetInvulnerable(bool isInvulnerable)
         {
             IsInvulnerable = isInvulnerable;
+            perfectDodgeUntil = float.NegativeInfinity;
         }
+
+        internal void BeginDodge(float perfectWindow)
+        {
+            IsInvulnerable = true;
+            perfectDodgeUntil = Time.time + perfectWindow;
+        }
+
+        public void GuardNextHit(float duration) => guardUntil = Time.time + duration;
+        public void ClearGuard() => guardUntil = float.NegativeInfinity;
 
         public bool Heal(int amount)
         {
-            if (amount <= 0 || IsDead || CurrentHealth >= maximumHealth)
+            if (amount <= 0 || IsDead || CurrentHealth >= MaximumHealth)
             {
                 return false;
             }
 
             int previousHealth = CurrentHealth;
-            CurrentHealth = Mathf.Min(maximumHealth, CurrentHealth + amount);
+            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount);
             int restoredHealth = CurrentHealth - previousHealth;
 
-            HealthChanged?.Invoke(CurrentHealth, maximumHealth);
+            HealthChanged?.Invoke(CurrentHealth, MaximumHealth);
             Healed?.Invoke(restoredHealth);
             Debug.Log(
                 $"{name} 恢复 {restoredHealth} 点生命，当前生命：{CurrentHealth}",
@@ -74,16 +121,18 @@ namespace AbyssHunter.Combat
 
         public void RestoreFullHealth()
         {
-            IsInvulnerable = false;
-            CurrentHealth = maximumHealth;
-            HealthChanged?.Invoke(CurrentHealth, maximumHealth);
+            ClearGuard();
+            SetInvulnerable(false);
+            CurrentHealth = MaximumHealth;
+            HealthChanged?.Invoke(CurrentHealth, MaximumHealth);
         }
 
         public void RestoreHealth(int health)
         {
-            IsInvulnerable = false;
-            CurrentHealth = Mathf.Clamp(health, 1, maximumHealth);
-            HealthChanged?.Invoke(CurrentHealth, maximumHealth);
+            ClearGuard();
+            SetInvulnerable(false);
+            CurrentHealth = Mathf.Clamp(health, 1, MaximumHealth);
+            HealthChanged?.Invoke(CurrentHealth, MaximumHealth);
         }
 
         public void SetDestroyOnDeath(bool shouldDestroy)

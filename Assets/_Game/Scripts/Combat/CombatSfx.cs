@@ -17,6 +17,50 @@ namespace AbyssHunter.Combat
         private static AudioClip counterClip;
         private static AudioClip killClip;
         private static AudioClip hurtClip;
+        private static AudioClip cinderCharge, cinderRelease, cinderImpact;
+        private static AudioClip shieldBlock;
+        private static AudioClip perfectDodgeClip;
+
+        internal static void PlayPerfectDodge(AudioSource source) => Play(source, ref perfectDodgeClip, CreatePerfectDodge);
+
+        private static AudioClip CreatePerfectDodge() => CreateClip("Sfx_PerfectDodge", .23f, (time, duration) =>
+        {
+            float phase = 2f * Mathf.PI * (690f * time + 960f * time * time);
+            float envelope = Mathf.Min(1f, time / .012f) * (1f - time / duration);
+            return envelope * (.34f * Mathf.Sin(phase) + .11f * Mathf.Sin(phase * 1.5f)) * Mathf.Exp(-7f * time);
+        });
+
+        public static void PlayShieldBlock(AudioSource source) => Play(source, ref shieldBlock, CreateShieldBlock);
+
+        private static AudioClip CreateShieldBlock() => CreateClip("Sfx_StoneWard", .24f, (time, duration) =>
+        {
+            float impact = Mathf.Sin(2f * Mathf.PI * 238f * time) * Mathf.Exp(-44f * time);
+            float chime = Mathf.Sin(2f * Mathf.PI * 780f * time) + .37f * Mathf.Sin(2f * Mathf.PI * 1223f * time);
+            return .35f * impact + .31f * chime * Mathf.Exp(-16f * time);
+        });
+        internal static AudioClip CinderCharge => cinderCharge != null ? cinderCharge : cinderCharge =
+            CreateClip("Sfx_CinderCharge", .9f, (time, duration) =>
+            {
+                float progress = time / duration;
+                float phase = 2f * Mathf.PI * (370f * time + 260f * time * time);
+                float envelope = Mathf.Min(1f, time / .07f) * Mathf.Min(1f, (duration - time) / .045f);
+                float pulse = .78f + .22f * Mathf.Sin(2f * Mathf.PI * (4f * time + 4.5f * time * time));
+                return (.28f * Mathf.Sin(phase) + .11f * Mathf.Sin(phase * 1.51f)) * envelope * pulse * Mathf.Lerp(.38f,1f,progress);
+            });
+        internal static AudioClip CinderRelease => cinderRelease != null ? cinderRelease : cinderRelease =
+            CreateClip("Sfx_CinderRelease", .18f, (time, duration) =>
+            {
+                float phase = 2f * Mathf.PI * (1020f * time - 1400f * time * time);
+                float envelope = Mathf.Min(1f, time / .004f) * Mathf.Exp(-28f * time);
+                return (.44f * Mathf.Sin(phase) + .23f * Mathf.Sin(phase * 1.47f)) * envelope;
+            });
+        internal static AudioClip CinderImpact => cinderImpact != null ? cinderImpact : cinderImpact =
+            CreateClip("Sfx_CinderImpact", .22f, (time, duration) =>
+            {
+                float body = Mathf.Sin(2f * Mathf.PI * (155f * time - 115f * time * time));
+                float ember = Mathf.Sin(2f * Mathf.PI * 816f * time) * Mathf.Cos(2f * Mathf.PI * 383f * time);
+                return (.54f * body + .21f * ember * Mathf.Exp(-24f * time)) * Mathf.Exp(-22f * time);
+            });
 
         public static void PlaySwing(AudioSource source)
         {

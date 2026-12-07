@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using AbyssHunter.Enemy;
 
 namespace AbyssHunter.Combat
 {
@@ -61,10 +62,10 @@ namespace AbyssHunter.Combat
                 contact = candidate;
                 if (candidate.GetComponentInParent<Health>() == null) break;
             }
-            if (contact) { ImpactBolt(contact, inside); return; }
+            if (contact) { ImpactBolt(contact, inside, -transform.forward); return; }
             if (FirstBoltHit(inside, toMuzzle.normalized, toMuzzle.magnitude, out var obstruction))
             {
-                ImpactBolt(obstruction.collider, obstruction.point);
+                ImpactBolt(obstruction.collider, obstruction.point, -toMuzzle);
                 return;
             }
             boltPosition = muzzle;
@@ -83,7 +84,7 @@ namespace AbyssHunter.Combat
             float step = Mathf.Min(distanceLeft, boltSpeed * Time.deltaTime);
             if (FirstBoltHit(boltPosition, boltDirection, step, out var hit))
             {
-                ImpactBolt(hit.collider, hit.point);
+                ImpactBolt(hit.collider, hit.point, -boltDirection);
                 return;
             }
             boltPosition += boltDirection * step;
@@ -106,12 +107,14 @@ namespace AbyssHunter.Combat
             return nearest >= 0;
         }
 
-        private void ImpactBolt(Collider collider, Vector3 point)
+        private void ImpactBolt(Collider collider, Vector3 point, Vector3 towardSource)
         {
             StopBolt();
             var target = collider.GetComponentInParent<Health>();
             if (target && !target.IsDead && !target.IsInvulnerable && (targetLayers.value & (1 << collider.gameObject.layer)) != 0)
             {
+                var defender = target.GetComponent<EnemyController>();
+                if (defender != null && defender.Shieldbearer != null && defender.Shieldbearer.TryBlock(towardSource)) return;
                 target.TakeDamage(shotDamage);
                 LastHitStaggeredHeavy = false;
                 HitConfirmed?.Invoke(target.IsDead);

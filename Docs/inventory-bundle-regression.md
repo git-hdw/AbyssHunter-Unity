@@ -1,5 +1,77 @@
 # 独立包碎片计数回归
 
+## Windows 五关连续解锁
+
+图形开发包传入 `--campaign-review --inventory-report=<绝对文件>`。驱动在报告目录创建独立档案，从主菜单选首关，通过每次胜利的「进入下一关」直接推进。每关使用实际 Addressables 敌人和掉落、信标扣费、撤离与结算。逐关重读账号档案，检查锁定顺序、碎片和最佳用时。最后核对结局、返回选关及另一档的进度隔离。初始选关与结局画面分别为 `campaign-locked.png`、`ending.png`。
+
+连续解锁模式使用原有场景准入规则和开发包内存身份，可同时启用 `--perfect-dodge-review --ward-lesson --caster-audio --caster-review=<绝对目录> --explore-trail --rusher-review --temple-reliquary --shield-review --eclipse-reads --summoner-review`。验收环境包括受控站位和击杀。正式非开发构建不包含驱动，真实账号认证及真人自由游玩单独验证。
+
+## 玩家闪避方向与步长
+
+使用图形开发包运行 `--inventory-level=sunken-ruins --start-weapon=Sword --dodge-review --inventory-report=<绝对路径>`，裂隙回廊用 `--inventory-level=abyss-depths`。专项从实际出战页入场，在入口稳定镜头后注入方向和空格。用 30、47、60 Hz 模拟步长测无遮挡位移，另测滚动中换向和暂停、恢复后行走以及实体墙碰撞。专项完成后结束进程，常规关卡流程另行运行。
+
+首关常规回归附加 `--perfect-dodge-review`，在庭院用真实方向、空格与 F 输入验证落锤。重锤按原时钟和扇区结算，驱动在受控站位对比普通闪避和完美闪避，检查暂停、普通伤害、灯火返还、同一次闪避只触发一次、护焰保留、HUD 与提示音。实机截图 `perfect-dodge.png` 在报告同目录。
+
+## 失落圣殿
+
+圣殿使用 `--inventory-level=lost-temple --start-weapon=Sword` 和 `--inventory-report=<绝对路径>` 运行有图形开发包。驱动验证石门碰撞、错序、暂停、E 接印、F 开门、按 W 穿门及撤离，另在内殿清场后，用实际猎剑输入从满血打完圣殿守卫两阶段。机关预警、门前、内殿、日冕仪首轨和双轨截图都写入报告目录。该决斗包含受控初始站位、横移、正面承伤和 F 格挡截断。菌林回归另外检查胜利后进入圣殿出战选择。
+
+增加 `--shield-review` 可在外庭从受控正面和侧面站位用真实武器输入测试石印仪卫。依次检查挡击声音、生命变化、近身 F 破盾、暂停、破盾后的正面命中、出刀及收招破绽。选 `Sword`、`Axe` 或 `Crossbow` 走各自的命中路径。报告目录有 `01-raised-shield.png` 和 `02-broken-shield.png`。两处遭遇还核对内殿仪卫是从外庭回收的同一实例。
+
+圣殿默认从主路直接撤离。附加 `--temple-reliquary` 会先在取核前测试封石碰撞与 F 阻断，归途再以 F 开龛、以 S/W 步入和离开、用 E 收取供奉并重复交互。隔离测试档应在交费后读回 4 枚碎片；门前和龛内截图为 `moon-seal.png` 和 `keepers-offering.png`。
+
+两条圣殿路线均检查石柱与门印初始熄灭、正确描印后逐一亮起、导光在暂停时冻结、错序同时重置门印和石柱。未接通和第一束导光分别保存为 `01-dormant-runes.png`、`02-rune-transfer.png`。
+
+## 首关护焰引导
+
+首关使用 `--ward-lesson --start-weapon=Sword` 验证护焰引导。等待骷髅亮刃后注入 F 键，检查实际敌人攻击被护焰消耗、生命未扣减、确认提示出现且清场后收起。报告目录保留入场和挡下攻击两张图。第二关使用相同开关检查引导不会重复。
+
+## 裂隙回廊法师后撤
+
+在图形开发包中使用 `--inventory-level=abyss-depths --start-weapon=Sword --caster-review=<绝对路径>`，同时设置独立包回归报告路径。守望台原有横移、掩体和施法打断检查跑完后，驱动在法师蓄力期间把猎手移到近处，观察出手后的后撤、暂停和下一次施法。截图 `04-retreat.png` 位于 `--caster-review` 指定目录，死亡后继续核对下一遭遇复用法师时的状态。
+
+附加 `--caster-audio` 检查蓄火声源输出、暂停续播、出膛与实际碰撞点播放。等待 Unity 填充音频采样缓冲后再读峰值。`cast-cues.wav` 串接三段游戏原始音效，场景内距离衰减、其他声源及主音量需在实际游玩中试听。
+
+## 出战与暂停手册
+
+出战手册可在同一图形开发包中用 `--handbook-review --start-weapon=Sword` 检查。搭配首关和独立的 `--inventory-report=<绝对路径>`，另用 Axe、Crossbow 各运行一次。菜单按钮回调打开三武器总览；入场后通过 Input System 的鼠标、键盘事件打开与关闭暂停手册，检查当前装备说明、输入阻断和时间恢复。两张截图 `menu-handbook.png`、`handbook.png` 与报告同目录。
+
+## Windows 开发包帧采样
+
+主菜单可单独用 `--menu-pacing --inventory-report=<绝对路径>/player.txt` 复测。使用 Windows 图形开发包、关闭垂直同步，在同一进程中依次运行不限帧、60 FPS、60 FPS、不限帧四段。每段预热 1 秒、采样 5 秒，`menu.csv` 记录实测帧率和进程 CPU 时间。采样后从主菜单选择首关及猎剑，检查进入关卡、暂停和返回菜单时的帧率设置。
+
+在常规独立包回归参数之外加 `--frame-profile`。固定图形模式、分辨率和出战武器，五关依次运行。角色在信标附近往返移动以测入口探索；最后一波敌人到齐后在场内站定承受攻击以测普通遭遇；有守卫的关卡额外靠近守卫触发战斗。后两种采样站位使用回归驱动的免伤状态，守卫采样覆盖满血阶段，采样后脱战，再运行关卡原有决斗验证。
+
+每段预热 2 秒，在后续 8 秒记录相邻帧实际间隔、Profiler 主线程时间（可能含等待）、整帧 GC 分配和 Draw Calls，并记录存活敌人数与守卫接战状态。计数器不可用记作 -1。采样保持固定大小缓冲区，完成后才写入报告同目录的 `device.txt` 与 `exploration.csv`、`encounter.csv`、`boss.csv`。比较时核对实际分辨率、画质、垂直同步和硬件；不要把短窗口推断成完整自由游玩表现。
+
+王座可加 `--throne-profile` 记录 `retinue.csv`、`sovereign-phase1.csv`、`sovereign-transition.csv`。断冠台保留三名守军行动，按帧记录紫环及第四个威胁。Boss 采样在接战后覆盖首阶段，再在窗口内用受控伤害触发半血和永夜。字段 `rite` 的 0、1、2 分别表示空闲、紫环蓄势和残影存活。字段 `sovereign_spell` 的 0–3 对应休整、烬印、王冠和永夜。`fixture_hit` 标记受控扣血后的首帧，单独记录以免混入正常阶段统计。采样结束后脱战复位，再执行完整王座决斗。召祭者专项 `--summoner-review` 有独立的受控击杀，另起一轮运行。
+
+用 `--impact-profile --impact-pool-review` 比较命中火花的复用和同步发射开销。五批各并发六个，批间等待实际发射结束。报告输出 `impact-spawn.csv`、`impact-materials.txt` 和 `impacts.png`。另查八个并发、颜色更换、暂停复位，以及退出场景后材质释放。耗时字段只包围同步发射调用，整帧数据看王座采样。
+
+## 王座与终局
+
+用 `--inventory-level=abyss-throne --start-weapon=Sword --inventory-report=<绝对路径>` 从菜单进入王座。驱动用实际 W 穿越长桥、用 D 离开烬印，验证王冠内圈、以 F 破除永夜、用猎剑击败满血最终守卫、取核撤离、结局展示、失败重试及重读账号档案。守军采用受控击杀，Boss 决斗采用受控站位与真实武器输入。报告目录另存 `bridge.png`、`eclipse.png`、`ending.png`。编辑器账号专项负责验证按前置关卡解锁、连续跨关与账号隔离。
+
+附加 `--eclipse-reads` 时，首次永夜在内缘外按 F，确认护焰未能打断、内缘转灰，并用实际 S 退出紫圈。观察自然结算后无灯之王恢复 28 点生命。下一次永夜进入内缘边界，确认提示改变并成功打断。额外画面为 `eclipse-outside.png`。
+
+附加 `--summoner-review` 检查断冠台的紫环、暂停、受击打断和打断后火球。残影出场后检查碰撞与寻路、实际近战伤害、HUD 更新、无掉落及不计清场，再验证同一实例复用、自然消散和主人死亡清理。受控站位保留 `01-summoning-seal.png` 和 `02-summoned-shade.png`。
+
+## 营地成长
+
+使用 `--rekindle-review` 和 `--start-weapon=Sword` 复验灯火成长。驱动用首关真实撤离所得学习回烬，分别带两个技能等级出征，通过 F 输入和受控来袭伤害检查精准格挡、普通格挡、灯火返还、冷却及 HUD。为单独验证精通，在隔离测试档内另发放四枚碎片。报告旁保存营地与精准格挡实机画面。
+
+在有图形开发包的碎片回归参数中加入 `--growth-review`，并指定 `--start-weapon=Sword`。驱动在报告目录创建独立本机测试档，从真实掉落开始验证撤离入账、阵亡丢失、营地购买、下次出征及重开生命上限，并保存营地画面到同目录的 `camp.png`。账号迁移与跨窗口写入另由编辑器综合回归的档案检查覆盖。
+
+## 腐化菌林（2026-11-25）
+
+附加 `--rusher-review` 可驻足观察菌角冲猎者，并用真实 D 键测试锁向后横移。驱动验证暂停、正面一次 18 点伤害、收招、临时实体掩体、林缘导航、受伤打断、死亡与母床池复用。截图 `01-locked-charge.png` 和 `02-blocked-charge.png` 位于报告目录。可与 `--explore-trail` 一起复验支路和常规撤离流程。
+
+开发包使用 `--inventory-level=fungal-forest --start-weapon=Sword` 及 `--inventory-report=<绝对路径>` 从主菜单选关、选武器。需要画面时使用可见窗口，附加 `--forest-capture=<绝对目录>`，以驱雾前后的实际 Game 画面检查可读性。第三关验证 2 + 3 名守卫掉落 5 枚碎片，回程信标扣除 3 枚；窄道另用实际 W/F 输入检查碰撞与护焰。第二关报告也检查胜利后的菌林出战选择。本批结果见 [HANDOFF.md](HANDOFF.md)。
+
+复验菌林支路时，给上面的菌林参数增加 `--explore-trail`，可另加 `--trail-capture=<绝对目录>` 保存栈道及营地画面。驱动在林缘战后以实际按键往返栈道，检查一次性药水、治疗量、碎片余量与重开复位。不加 `--explore-trail` 时验证跳过支路也可正常撤离。
+
+菌林流程在拾取守军掉落后进入守卫战。默认驱动检查地刺、护焰打断、半血孢环与核心封印。裂冠余孢另查首次命中、暂停、持续伤害、走出停止承伤、圈外按 F 驱散，以及带着余孢击败守卫后清场。可附加 `--guardian-capture=<绝对目录>` 保留两阶段和余孢驱散前后的画面。使用 `--guardian-duel` 可切换为从满血开始的武器决斗，配合 `--start-weapon=Axe` 或 `--start-weapon=Crossbow` 检查各自的攻击输入、动画与伤害路径。
+
 ## 问题与修复
 
 Windows 包中，左侧背包显示 6 枚碎片，任务却显示 0 / 4，信标提示还需 4 枚。

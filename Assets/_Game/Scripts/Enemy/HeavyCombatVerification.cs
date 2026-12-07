@@ -8,6 +8,7 @@ using System.Reflection;
 using AbyssHunter.Character;
 using AbyssHunter.Combat;
 using AbyssHunter.UI;
+using AbyssHunter.World;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.AI;
@@ -159,6 +160,7 @@ namespace AbyssHunter.Enemy
             Check(playerHealth.CurrentHealth==100,"A timed dodge covering impact avoids damage while remaining in range.");
             speed.SetValue(player,original);
 
+            yield return VerifyFlameWard();
             ResetDuel();yield return WaitState(EnemyState.Windup);
             var blocker = GameObject.CreatePrimitive(PrimitiveType.Cube);
             blocker.name = "Verification obstacle";
@@ -205,16 +207,27 @@ namespace AbyssHunter.Enemy
             Check(attacks>=1 && hp.CurrentHealth==150,$"Dodge cancels an uncommitted player attack, including late animation events (attacks={attacks}, enemy HP={hp.CurrentHealth}).");
             brute.gameObject.SetActive(false);
 
+            yield return VerifyDodgeBuffer();
+            yield return VerifySwordChain();
+            yield return VerifyChargedSword();
+
             // Exercise the authored encounter sequence through actual pooled spawns.
             SceneFlow.LoadGame();yield return null;
             while(GamePresentation.BlocksGameplay)yield return null;
             player=FindFirstObjectByType<PlayerMovement>();playerHealth=player.GetComponent<Health>();playerHealth.SetInvulnerable(true);
             spawner=FindFirstObjectByType<EnemyWaveSpawner>();
             var counts=new Dictionary<int,HashSet<int>>();var heavyCounts=new Dictionary<int,HashSet<int>>();
+            bool checkedBlade = false;
             float deadline=Time.realtimeSinceStartup+35;
             while(!MatchResult.HasEnded && Time.realtimeSinceStartup<deadline)
             {
                 AbyssHunter.World.ExpeditionTestDriver.Advance(player);
+                if (!checkedBlade && spawner.CurrentWave == 1)
+                {
+                    if (spawner.ActiveEnemies < 2) { yield return null; continue; }
+                    checkedBlade = true;
+                    yield return AbyssHunter.Inventory.InventoryBundleVerification.VerifyOrdinaryBlade(player, PlacePlayer, Check);
+                }
                 foreach(var enemy in FindObjectsByType<PooledEnemy>(FindObjectsSortMode.None))
                 {
                     int wave=spawner.CurrentWave;
@@ -225,11 +238,157 @@ namespace AbyssHunter.Enemy
                 yield return new WaitForSecondsRealtime(.1f);
             }
             Check(counts.ContainsKey(1)&&counts[1].Count==2&&heavyCounts[1].Count==0,"Encounter 1 introduces two ordinary enemies.");
+            Check(checkedBlade, "Ordinary blade duel ran with both first-encounter skeletons loaded.");
             Check(counts.ContainsKey(2)&&counts[2].Count==1&&heavyCounts[2].Count==1,"Encounter 2 isolates one heavy enemy.");
             Check(counts.ContainsKey(3)&&counts[3].Count==3&&heavyCounts[3].Count==1,"Encounter 3 mixes one heavy and two ordinary enemies.");
             yield return new WaitForSecondsRealtime(1);
             Check(GamePresentation.Current.State==GamePresentation.ScreenState.Result && GamePresentation.Current.DefeatedCount==6,
                 "Mixed encounters complete with six correct defeat counts and victory.");
+        }
+        private IEnumerator VerifyFlameWard()
+        {
+            var lamp = player.GetComponentInChildren<LastLight>();
+            var label = GamePresentation.Current.GetComponentsInChildren<UnityEngine.UI.Text>().Single(t => t.name == "Flame ward");
+            ResetDuel();
+            yield return WaitState(EnemyState.Windup);
+            while (brute.Controller.PhaseElapsed < .45f) yield return null;
+            yield return Press(Key.F);
+            Check(lamp.WardActive && lamp.Energy >= 50 && lamp.Energy < 53, "F spends half of a full lamp and raises the ward.");
+            yield return WaitState(EnemyState.Recovery);
+            yield return null;
+            Check(!lamp.WardActive && lamp.JustBlocked && playerHealth.CurrentHealth == 100 && label.text.Contains("挡下"),
+                "The ward consumes a committed heavy strike and confirms the block on the HUD.");
+            playerHealth.TakeDamage(9);
+            Check(playerHealth.CurrentHealth == 91, "A second hit after a block deals normal damage.");
+            PlacePlayer(new Vector3(-4,1,9));
+            GamePresentation.Current.ShowPause();
+            float energy = lamp.Energy, cooldown = lamp.CooldownRemaining;
+            yield return Press(Key.F);
+            Check(lamp.Energy == energy && lamp.CooldownRemaining == cooldown, "Pause freezes lamp recovery and cooldown and ignores F.");
+            GamePresentation.Current.Resume();
+            yield return Press(Key.F);
+            Check(!lamp.WardActive && lamp.Energy >= energy, "An early F cannot bypass the ward cooldown.");
+            brute.Controller.enabled = false;
+            while (lamp.CooldownRemaining > 0) yield return null;
+            yield return Press(Key.F);
+            Check(lamp.WardActive && lamp.Energy < 30, "Cooldown ends in game time and a second cast pays its full cost.");
+            yield return new WaitForSeconds(.9f);
+            Check(!lamp.WardActive && !lamp.JustBlocked, "An unused ward expires without reporting a block.");
+            while (lamp.CooldownRemaining > 0) yield return null;
+            yield return Press(Key.F);
+            Check(!lamp.WardActive && !lamp.HasEnergy && lamp.CooldownRemaining == 0 && label.text.Contains("恢复"),
+                "Insufficient lamp energy prevents casting after cooldown and shows recovery on the HUD.");
+            while (!lamp.HasEnergy) yield return null;
+            yield return Press(Key.F);
+            Check(lamp.WardActive, "Natural energy recovery restores a cast.");
+            brute.Controller.enabled = true;
+        }
+
+        private IEnumerator ClickAttack()
+        {
+            mouse.MakeCurrent();
+            var pointer = new Vector2(Screen.width * .5f, Screen.height * .5f);
+            InputSystem.QueueStateEvent(mouse, new MouseState { buttons = 1, position = pointer });
+            yield return null;
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = pointer });
+            yield return null;
+        }
+
+        private IEnumerator VerifySwordChain()
+        {
+            var target = new GameObject("Sword contact target");
+            target.transform.position = player.transform.position + player.transform.forward * 1.2f + Vector3.up;
+            target.AddComponent<SphereCollider>();
+            target.AddComponent<BoxCollider>();
+            var hp = target.AddComponent<Health>();
+            var attack = player.GetComponent<PlayerMeleeAttack>();
+            int[] expected = { 75, 50, 14 };
+            for (int step = 1; step <= 3; step++)
+            {
+                yield return ClickAttack();
+                yield return new WaitForSeconds(.54f);
+                Check(attack.SwordStep == step && hp.CurrentHealth == expected[step - 1],
+                    $"Sword step {step} lands once across two colliders (step={attack.SwordStep}, HP={hp.CurrentHealth}).");
+            }
+            hp.RestoreFullHealth();
+            yield return new WaitForSeconds(.8f);
+            yield return ClickAttack();
+            yield return new WaitForSeconds(.52f);
+            yield return ClickAttack();
+            yield return Press(Key.Space);
+            yield return new WaitForSeconds(.35f);
+            Check(attack.SwordStep == 0 && hp.CurrentHealth == 75, "Dodging the second swing cancels contact and resets the chain.");
+            Destroy(target);
+        }
+
+        private IEnumerator VerifyChargedSword()
+        {
+            yield return new WaitForSeconds(1);
+            var attack = player.GetComponent<PlayerMeleeAttack>();
+            var target = new GameObject("Heavy sword contact");
+            target.transform.position = player.transform.position + player.transform.forward * 1.2f + Vector3.up;
+            target.AddComponent<SphereCollider>();
+            target.AddComponent<BoxCollider>();
+            var hp = target.AddComponent<Health>();
+            void Hold(bool down) => InputSystem.QueueStateEvent(mouse, new MouseState { buttons = (ushort)(down ? 2 : 0) });
+            mouse.MakeCurrent();
+            Hold(true); yield return new WaitForSeconds(.2f);
+            Check(attack.IsCharging && hp.CurrentHealth == 100, "Right press winds up without inflicting contact damage.");
+            Hold(false); yield return new WaitForSeconds(.3f);
+            Check(!attack.IsCharging && hp.CurrentHealth == 100, "Early release abandons the heavy swing.");
+            Hold(true); yield return new WaitForSeconds(.65f);
+            Check(attack.ChargeProgress == 1 && hp.CurrentHealth == 100, "Full charge waits for release.");
+            Hold(false); yield return null;
+            attack.ApplyAttackDamage();
+            Check(hp.CurrentHealth == 100, "An animation event cannot prematurely commit the heavy strike.");
+            yield return new WaitForSeconds(.5f);
+            attack.ApplyAttackDamage();
+            Check(hp.CurrentHealth == 42 && attack.SwordStep == 0, "Heavy contact deals 58 once across two colliders independently of the light combo.");
+            yield return new WaitForSeconds(.5f);
+            Hold(true); yield return new WaitForSeconds(.65f);
+            yield return Press(Key.Space);
+            Hold(false); yield return new WaitForSeconds(.4f);
+            Check(!attack.IsCharging && hp.CurrentHealth == 42, "Dodge cancels a primed heavy strike before release.");
+            Destroy(target);
+        }
+
+        private IEnumerator VerifyDodgeBuffer()
+        {
+            var cooldown = typeof(PlayerMovement).GetField("nextDodgeTime", BindingFlags.Instance | BindingFlags.NonPublic);
+            int dodges = 0;
+            Action count = () => dodges++;
+            player.DodgeStarted += count;
+            // Isolate timing from the preceding duel; input still goes through the real Input System.
+            cooldown.SetValue(player, Time.time + .1f);
+            yield return Press(Key.Space);
+            Check(dodges == 0, "Buffered dodge does not bypass the remaining cooldown.");
+            yield return new WaitForSeconds(.12f);
+            Check(dodges == 1 && player.IsDodging && playerHealth.IsInvulnerable,
+                "Space near cooldown end starts exactly one dodge with invulnerability.");
+            yield return new WaitForSeconds(.3f);
+            Check(!player.IsDodging && !playerHealth.IsInvulnerable, "Buffered dodge ends its invulnerability normally.");
+            yield return new WaitForSeconds(.6f);
+            Check(dodges == 1, "Consumed dodge input does not repeat after cooldown.");
+            cooldown.SetValue(player, Time.time + .4f);
+            yield return Press(Key.Space);
+            yield return new WaitForSeconds(.5f);
+            Check(dodges == 1, "An early dodge press expires instead of firing much later.");
+            cooldown.SetValue(player, Time.time + .1f);
+            yield return Press(Key.Space);
+            GamePresentation.Current.ShowPause();
+            yield return new WaitForSecondsRealtime(.2f);
+            GamePresentation.Current.Resume();
+            yield return new WaitForSeconds(.2f);
+            Check(dodges == 1, "Pause clears buffered input before resuming gameplay.");
+            cooldown.SetValue(player, Time.time);
+            yield return Press(Key.Space);
+            Check(player.IsDodging, "Ready dodge starts immediately.");
+            player.enabled = false;
+            Check(!player.IsDodging && !playerHealth.IsInvulnerable, "Disabling movement clears active dodge and invulnerability.");
+            player.enabled = true;
+            yield return new WaitForSeconds(.9f);
+            Check(dodges == 2 && !player.IsDodging, "Re-enabling movement does not replay a stale dodge.");
+            player.DodgeStarted -= count;
         }
         private void OnDestroy()=>Application.logMessageReceived-=OnLog;
     }

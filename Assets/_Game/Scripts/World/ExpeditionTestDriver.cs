@@ -16,13 +16,18 @@ namespace AbyssHunter.World
             var spawner=Object.FindFirstObjectByType<EnemyWaveSpawner>();
             if(mission==null||player==null)return;
             Transform destination=null;
-            if(!mission.HuntComplete){if(spawner.ActiveEnemies==0)destination=spawner.NextApproach;}
+            if (mission.Guardian != null && !mission.Guardian.Defeated && spawner.CompletedEncounters == spawner.TotalWaves)
+            {
+                destination = mission.Core;
+                if (mission.Guardian.Engaged) mission.Guardian.Vitality.TakeDamage(1000);
+            }
+            else if(!mission.HuntComplete){if(spawner.ActiveEnemies==0)destination=spawner.NextApproach;}
             else if(!mission.HasCore)destination=mission.Core;
             else
             {
                 destination=mission.Beacon;
-                if(!mission.BeaconLit&&mission.CarriedShards<4)
-                    player.GetComponent<PlayerInventory>().TryAdd(AssetDatabase.LoadAssetAtPath<ItemData>("Assets/_Game/Items/AbyssShard.asset"),4-mission.CarriedShards,out _);
+                if(!mission.BeaconLit&&mission.CarriedShards<mission.RequiredShards)
+                    player.GetComponent<PlayerInventory>().TryAdd(AssetDatabase.LoadAssetAtPath<ItemData>("Assets/_Game/Items/AbyssShard.asset"),mission.RequiredShards-mission.CarriedShards,out _);
             }
             if(destination!=null)
             {

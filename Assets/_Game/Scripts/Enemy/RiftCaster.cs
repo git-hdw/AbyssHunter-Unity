@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace AbyssHunter.Enemy
 {
-    public sealed class RiftCaster : MonoBehaviour
+    public sealed partial class RiftCaster : MonoBehaviour
     {
         [SerializeField] private Transform focus, bolt, staff, impact;
         [SerializeField] private LineRenderer warning;
@@ -27,6 +27,8 @@ namespace AbyssHunter.Enemy
         private float releaseAt, readyAt, remaining;
         public bool IsCharging { get; private set; }
         public bool InFlight => remaining > 0;
+        internal bool CanRetreat => retreatAvailable && !IsCharging && Time.time < readyAt;
+        private bool retreatAvailable;
         private Vector3 Origin => transform.position + Vector3.up * .15f;
 
         private void Awake()
@@ -42,6 +44,7 @@ namespace AbyssHunter.Enemy
             emitter.transform.SetParent(transform, false);
             embers = emitter.AddComponent<CinderEmbers>();
             embers.Initialize(impactRenderer.sharedMaterial);
+            PrepareCastAudio();
         }
         private void OnEnable() { ResetCast(); readyAt = Time.time + .5f; }
         private void OnDisable() => ResetCast();
@@ -55,6 +58,7 @@ namespace AbyssHunter.Enemy
         public bool TryBegin(Transform target)
         {
             if (IsCharging || InFlight || Time.time < readyAt) return false;
+            retreatAvailable = false;
             victim = target;
             victimHealth = target.GetComponent<Health>();
             direction = (target.position - Origin).normalized;
@@ -65,11 +69,13 @@ namespace AbyssHunter.Enemy
             warning.SetPosition(1, Origin);
             warning.enabled = true;
             focus.gameObject.SetActive(true);
+            PlayChargeCue();
             return true;
         }
 
         public void Interrupt()
         {
+            if (IsCharging) castAudio.Stop();
             IsCharging = false;
             warning.enabled = false;
             focus.gameObject.SetActive(false);
@@ -78,10 +84,12 @@ namespace AbyssHunter.Enemy
         public void ResetCast()
         {
             Interrupt();
+            retreatAvailable = false;
             remaining = 0;
             bolt.gameObject.SetActive(false);
             impact.gameObject.SetActive(false);
             if (embers != null) embers.Clear();
+            StopCastAudio();
             victim = null; victimHealth = null;
         }
 
@@ -96,10 +104,12 @@ namespace AbyssHunter.Enemy
                 warning.SetPosition(1, FirstHit(Origin, direction, reach, out var stop) ? stop.point : Origin + direction * reach);
                 if (Time.time < releaseAt) return;
                 Interrupt();
+                retreatAvailable = true;
                 position = Origin;
                 remaining = reach;
                 bolt.gameObject.SetActive(true);
                 mage.CrossFadeInFixedTime(ReleaseFire, .075f);
+                PlayCastCue(releaseCue, 1f);
                 int count = Physics.OverlapSphereNonAlloc(position, Radius, overlaps, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 bool touchesVictim = false;
                 for (int i = 0; i < count; i++)
@@ -129,10 +139,11 @@ namespace AbyssHunter.Enemy
             if (!InFlight) bolt.gameObject.SetActive(false);
         }
 
+        internal void ConsumeRetreat() => retreatAvailable = false;
+
         private void HitVictim()
         {
-            if (victimHealth == null || victimHealth.IsInvulnerable || victimHealth.IsDead) return;
-            victimHealth.TakeDamage(damage);
+            if (victimHealth != null) victimHealth.TakeCombatHit(damage);
         }
 
         private void FinishImpact()
@@ -143,10 +154,12 @@ namespace AbyssHunter.Enemy
             impactTime = Time.time;
             impact.gameObject.SetActive(true);
             embers.Burst(position);
+            PlayImpactCue(position);
         }
 
         private void LateUpdate()
         {
+            UpdateCastAudioPause();
             if (cameraTransform == null && Camera.main != null) cameraTransform = Camera.main.transform;
             if (cameraTransform == null) return;
             if (IsCharging)

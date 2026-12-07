@@ -11,6 +11,8 @@ namespace AbyssHunter.Enemy
         [SerializeField] private EnemyPool enemyPool;
         [SerializeField] private EnemyPool heavyEnemyPool;
         [SerializeField] private EnemyPool casterPool;
+        [SerializeField] private EnemyPool shieldPool;
+        [SerializeField] private EnemyPool rusherPool;
         [SerializeField] private Transform playerTarget;
         [SerializeField] private Transform[] spawnPoints;
 
@@ -28,6 +30,8 @@ namespace AbyssHunter.Enemy
             [Min(0)] public int normalCount;
             [Min(0)] public int heavyCount;
             [Min(0)] public int casterCount;
+            [Min(0)] public int shieldCount;
+            [Min(0)] public int rusherCount;
             public Transform approach;
             public Transform[] positions;
             [Min(1)] public float activationRadius;
@@ -56,9 +60,11 @@ namespace AbyssHunter.Enemy
 
         private int nextSpawnIndex;
 
-        internal int CountLiveThreats(out bool heavy, out bool caster)
+        internal int CountLiveThreats(out bool heavy, out bool caster, out bool shield, out bool rusher,
+            out GraveSummoner summoner)
         {
-            heavy = caster = false;
+            heavy = caster = shield = rusher = false;
+            summoner = null;
             int count = 0;
             foreach (var enemy in activeEnemies)
             {
@@ -68,6 +74,9 @@ namespace AbyssHunter.Enemy
                 count++;
                 heavy |= controller.IsHeavy;
                 caster |= controller.IsCaster;
+                shield |= controller.Shieldbearer != null;
+                rusher |= controller.Rusher != null;
+                if (controller.Summoner != null) summoner = controller.Summoner;
             }
             return count;
         }
@@ -84,8 +93,12 @@ namespace AbyssHunter.Enemy
             yield return enemyPool.WaitUntilReady();
             if (heavyEnemyPool != null) yield return heavyEnemyPool.WaitUntilReady();
             if (casterPool != null) yield return casterPool.WaitUntilReady();
+            if (shieldPool != null) yield return shieldPool.WaitUntilReady();
+            if (rusherPool != null) yield return rusherPool.WaitUntilReady();
 
-            if (enemyPool.HasFailed || (heavyEnemyPool != null && heavyEnemyPool.HasFailed) || (casterPool != null && casterPool.HasFailed))
+            if (enemyPool.HasFailed || (heavyEnemyPool != null && heavyEnemyPool.HasFailed) ||
+                (casterPool != null && casterPool.HasFailed) || (shieldPool != null && shieldPool.HasFailed) ||
+                (rusherPool != null && rusherPool.HasFailed))
             {
                 Debug.LogError(
                     "Enemy Pool 初始化失败，波次生成已停止。",
@@ -116,7 +129,14 @@ namespace AbyssHunter.Enemy
                 if (heavyCount > 0 && heavyEnemyPool == null) {Debug.LogError("Encounter requires a heavy enemy pool.",this);yield break;}
                 int casterCount = configured ? encounters[wave-1].casterCount : 0;
                 if (casterCount > 0 && casterPool == null) { Debug.LogError("Encounter requires a caster pool.", this); yield break; }
-                int enemyCount = normalCount + heavyCount + casterCount;
+                int shieldCount = configured ? encounters[wave-1].shieldCount : 0;
+                if (shieldCount > 0 && shieldPool == null) { Debug.LogError("Encounter requires a shieldbearer pool.", this); yield break; }
+                int rusherCount = configured ? encounters[wave-1].rusherCount : 0;
+                if (rusherCount > 0 && rusherPool == null) { Debug.LogError("Encounter requires a rusher pool.", this); yield break; }
+                int regularEnd = heavyCount + normalCount;
+                int shieldEnd = regularEnd + shieldCount;
+                int rusherEnd = shieldEnd + rusherCount;
+                int enemyCount = rusherEnd + casterCount;
                 EnemiesLeftInWave = enemyCount;
 
                 Debug.Log($"第 {CurrentWave} 波开始，敌人数量：{enemyCount}", this);
@@ -124,7 +144,9 @@ namespace AbyssHunter.Enemy
 
                 for (int i = 0; i < enemyCount; i++)
                 {
-                    SpawnEnemy(i < heavyCount ? heavyEnemyPool : i < heavyCount + normalCount ? enemyPool : casterPool, i);
+                    var pool = i < heavyCount ? heavyEnemyPool : i < regularEnd ? enemyPool : i < shieldEnd ? shieldPool :
+                        i < rusherEnd ? rusherPool : casterPool;
+                    SpawnEnemy(pool, i);
                     yield return new WaitForSeconds(timeBetweenSpawns);
                 }
 

@@ -77,7 +77,11 @@ namespace AbyssHunter.UI
                     while(true)
                     {
                         Vector3 d=corner-player.transform.position;d.y=0;if(d.magnitude<.2f)break;
-                        if(Time.realtimeSinceStartup>deadline)throw new TimeoutException("WASD route blocked at "+player.transform.position+" toward "+corner);
+                        if(Time.realtimeSinceStartup>deadline)
+                        {
+                            var hits=Physics.SphereCastAll(player.transform.position,.4f,d.normalized,1.2f);
+                            throw new TimeoutException($"WASD route blocked at {player.transform.position} toward {corner}, UI={UI.State}, timeScale={Time.timeScale}, colliders={string.Join(", ",hits.Select(h=>h.collider.name))}");
+                        }
                         var keys=new List<UnityEngine.InputSystem.Key>();
                         // Duty-cycle the axes to follow the path segment instead of cutting every turn at 45 degrees.
                         var direction=d.normalized;horizontal+=Mathf.Abs(direction.x);vertical+=Mathf.Abs(direction.z);
@@ -104,16 +108,14 @@ namespace AbyssHunter.UI
             Click("AccountBack");Click("ForgotPassword");Inspect("030-recovery");yield return new WaitForSecondsRealtime(.5f);
             Check(UI.GetComponentsInChildren<InputField>().Length==1,"Recovery only asks for email");
             SetAccount("A");SceneFlow.LoadMenu();yield return null;yield return new WaitForSecondsRealtime(1);
-            Click("BeginRun");Check(UI.State==GamePresentation.ScreenState.LevelSelect && !Button("Level abyss-depths").interactable,"New account has second level locked");Inspect("030-selection-locked");yield return new WaitForSecondsRealtime(.5f);
+            Click("BeginRun");Check(UI.State==GamePresentation.ScreenState.LevelSelect && !Button("Level abyss-depths").interactable && !Button("Level fungal-forest").interactable,"New account has second and third levels locked");Inspect("030-selection-locked");yield return new WaitForSecondsRealtime(.5f);
             Click("Level sunken-ruins");Click("Equip Sword");yield return Until(()=>UI.State==GamePresentation.ScreenState.Playing);
             var player=FindFirstObjectByType<PlayerMovement>();player.GetComponent<Health>().TakeDamage(1000);
             yield return Until(()=>UI.State==GamePresentation.ScreenState.Result);
             Check(!PlayFabAuthentication.Instance.Progress.Completed("sunken-ruins"),"Death does not unlock next level");
             UI.Restart();yield return Until(()=>UI.State==GamePresentation.ScreenState.Playing);
             player=FindFirstObjectByType<PlayerMovement>();player.GetComponent<Health>().SetInvulnerable(true);
-            float deadline=Time.realtimeSinceStartup+90;
-            while(UI.State!=GamePresentation.ScreenState.Result && Time.realtimeSinceStartup<deadline)
-            {ExpeditionTestDriver.Advance(player);foreach(var enemy in FindObjectsByType<AbyssHunter.Enemy.PooledEnemy>(FindObjectsSortMode.None))enemy.GetComponent<Health>().TakeDamage(1000);yield return new WaitForSecondsRealtime(.1f);}
+            yield return FinishExpedition(player);
             Check(UI.State==GamePresentation.ScreenState.Result && PlayFabAuthentication.Instance.Progress.Completed("sunken-ruins"),"Successful extraction saves completion");
             Check(Button("NextLevel")!=null,"Victory exposes next level");
             Click("NextLevel");
@@ -177,11 +179,80 @@ namespace AbyssHunter.UI
             Check(depthsWaves.CompletedEncounters==3 && !PlayFabAuthentication.Instance.Progress.Completed("abyss-depths"),"Clearing all encounters without extraction does not complete level");
             UI.ShowPause();Check(Time.timeScale==0,"Depths pauses");UI.Restart();yield return Until(()=>UI.State==GamePresentation.ScreenState.Playing);
             Check(LevelCatalog.Current.Id=="abyss-depths","Depths restarts itself");
+            Check(!LevelCatalog.Find("fungal-forest").IsUnlocked,"Restarting before extraction keeps the forest locked");
+            yield return FinishExpedition(FindFirstObjectByType<PlayerMovement>());
+            Check(PlayFabAuthentication.Instance.Progress.Completed("abyss-depths") && LevelCatalog.Find("fungal-forest").IsUnlocked,"Depths extraction saves completion and unlocks the forest");
+            Click("NextLevel"); Click("Equip Sword");
+            yield return Until(()=>UI.State==GamePresentation.ScreenState.Playing);
+            Check(LevelCatalog.Current.Id=="fungal-forest" && FindFirstObjectByType<SporeGate>()!=null,"Successful depths expedition leads to the actual forest scene");
+            Check(!LevelCatalog.Find("lost-temple").IsUnlocked,"Temple stays locked on first forest entry");
+            yield return FinishExpedition(FindFirstObjectByType<PlayerMovement>());
+            Check(LevelCatalog.Find("lost-temple").IsUnlocked,"Forest extraction unlocks the temple for this account");
+            Click("NextLevel"); Click("Equip Sword");
+            yield return Until(()=>UI.State==GamePresentation.ScreenState.Playing);
+            Check(LevelCatalog.Current.Id=="lost-temple" && FindFirstObjectByType<TempleRuneGate>()!=null,"Departing from forest victory loads the temple and its rune gate");
+            Check(!LevelCatalog.Find("abyss-throne").IsUnlocked,"Throne stays locked on first temple entry");
+            yield return FinishTemple();
+            Check(UI.State==GamePresentation.ScreenState.Result && LevelCatalog.Find("abyss-throne").IsUnlocked,"Temple extraction unlocks throne on this account");
+            Click("NextLevel"); Click("Equip Sword");
+            yield return Until(()=>UI.State==GamePresentation.ScreenState.Playing);
+            Check(LevelCatalog.Current.Id=="abyss-throne" && FindFirstObjectByType<AbyssHunter.Enemy.ThroneSovereign>()!=null,"Temple victory leads to the actual throne and final guardian");
+            yield return FinishExpedition(FindFirstObjectByType<PlayerMovement>());
+            Check(PlayFabAuthentication.Instance.Progress.Completed("abyss-throne") &&
+                UI.GetComponentsInChildren<Text>().Any(t=>t.text=="终章 · 长夜尽处"),"Ending is reached and recorded through five linked expeditions");
             UI.ReturnToMenu();yield return Until(()=>UI.State==GamePresentation.ScreenState.Menu);Click("SignOut");yield return null;
             Check(!PlayFabAuthentication.Instance.IsSignedIn && UI.State==GamePresentation.ScreenState.Login,"Sign out clears session");
             SetAccount("B");SceneFlow.LoadMenu();yield return null;Click("BeginRun");
-            Check(!Button("Level abyss-depths").interactable,"Other account cannot use first account unlock");
-            SetAccount("A");Check(PlayFabAuthentication.Instance.Progress.Completed("sunken-ruins"),"Original account restores its saved completion");
+            Check(!Button("Level abyss-depths").interactable && !Button("Level fungal-forest").interactable,"Other account cannot use first account unlocks");
+            Check(!Button("Level abyss-throne").interactable,"Another account cannot enter the throne");
+            Check(!Button("Level lost-temple").interactable,"Another account cannot enter the temple");
+            SetAccount("A");Check(PlayFabAuthentication.Instance.Progress.Completed("sunken-ruins") && LevelCatalog.Find("fungal-forest").IsUnlocked,"Original account restores its saved forest unlock");
+        }
+        private IEnumerator FinishTemple()
+        {
+            var player=FindFirstObjectByType<PlayerMovement>();
+            var seal=FindFirstObjectByType<TempleRuneGate>();
+            player.GetComponent<Health>().SetInvulnerable(true);
+            float deadline=Time.realtimeSinceStartup+60;
+            while(!seal.Pending)
+            {
+                if(Time.realtimeSinceStartup>deadline) throw new TimeoutException("Temple courtyard");
+                ExpeditionTestDriver.Advance(player);
+                foreach(var enemy in FindObjectsByType<AbyssHunter.Enemy.PooledEnemy>(FindObjectsSortMode.None))
+                    enemy.GetComponent<Health>().TakeDamage(1000);
+                yield return new WaitForSecondsRealtime(.1f);
+            }
+            var cc=player.GetComponent<CharacterController>();
+            void Stand(Vector3 position)
+            {
+                cc.enabled=false; player.transform.position=position; cc.enabled=true;
+            }
+            for(int i=0;i<3;i++)
+            {
+                Stand(seal.Inscription(i).position+Vector3.back*1.3f);
+                if(!seal.TryTrace()) throw new InvalidOperationException("Temple trace blocked");
+            }
+            Stand(seal.Seal.position+Vector3.back*2);
+            var keyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
+            try
+            {
+                keyboard.MakeCurrent();
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.F));
+                yield return Until(()=>seal.Open);
+            }
+            finally { UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard); }
+            yield return FinishExpedition(player);
+        }
+        private IEnumerator FinishExpedition(PlayerMovement player)
+        {
+            player.GetComponent<Health>().SetInvulnerable(true);
+            float deadline=Time.realtimeSinceStartup+90;
+            while(UI.State!=GamePresentation.ScreenState.Result && Time.realtimeSinceStartup<deadline)
+            {
+                ExpeditionTestDriver.Advance(player);
+                foreach(var enemy in FindObjectsByType<AbyssHunter.Enemy.PooledEnemy>(FindObjectsSortMode.None)) enemy.GetComponent<Health>().TakeDamage(1000);
+                yield return new WaitForSecondsRealtime(.1f);
+            }
         }
         private IEnumerator ReviewAltar(PlayerMovement player)
         {

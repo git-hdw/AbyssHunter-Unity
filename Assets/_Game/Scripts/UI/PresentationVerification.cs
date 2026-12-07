@@ -14,6 +14,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 public sealed class PresentationVerification : MonoBehaviour
 {
@@ -51,10 +52,20 @@ public sealed class PresentationVerification : MonoBehaviour
     {
         mouse.MakeCurrent();
         var button=FindButton(name);Check(button!=null,"Button exists: "+name);if(button==null)yield break;
-        Vector2 position=RectTransformUtility.WorldToScreenPoint(null,button.transform.TransformPoint(((RectTransform)button.transform).rect.center));
-        InputSystem.QueueStateEvent(mouse,new MouseState{position=position});yield return null;yield return null;
-        InputSystem.QueueStateEvent(mouse,new MouseState{position=position,buttons=1});yield return null;yield return null;
-        InputSystem.QueueStateEvent(mouse,new MouseState{position=position});yield return new WaitForSecondsRealtime(.2f);
+        // The editor's physical pointer can update the UI's shared mouse pointer while a
+        // synthetic press is held. Scope this click to the fixture devices across frames.
+        var module = (UnityEngine.InputSystem.UI.InputSystemUIInputModule)EventSystem.current.currentInputModule;
+        var actions = module.actionsAsset;
+        var previousDevices = actions.devices;
+        actions.devices = new InputDevice[] { keyboard, mouse };
+        try
+        {
+            Vector2 position=RectTransformUtility.WorldToScreenPoint(null,button.transform.TransformPoint(((RectTransform)button.transform).rect.center));
+            InputSystem.QueueStateEvent(mouse,new MouseState{position=position});yield return null;yield return null;
+            InputSystem.QueueStateEvent(mouse,new MouseState{position=position,buttons=1});yield return null;yield return null;
+            InputSystem.QueueStateEvent(mouse,new MouseState{position=position});yield return new WaitForSecondsRealtime(.2f);
+        }
+        finally { actions.devices = previousDevices; }
     }
     private IEnumerator Start()
     {
@@ -67,8 +78,11 @@ public sealed class PresentationVerification : MonoBehaviour
         var menuFade=UI.GetComponentInChildren<CanvasGroup>();
         while(menuFade!=null && menuFade.alpha<.99f && Time.realtimeSinceStartup<fadeDeadline) yield return null;
         InspectChinese("01-menu");
+        yield return VerifySoundSettings();
         yield return Click("Controls");
         Check(FindButton("Close")!=null,"Instructions modal opens via pointer click.");
+        var menuGuide=UI.GetComponentsInChildren<Text>().Single(t=>t.name=="Weapon guide").text;
+        Check(menuGuide.Contains("重斩") && menuGuide.Contains("重斧") && menuGuide.Contains("轻弩"),"Menu handbook explains all departure weapons.");
         InspectChinese("02-controls");
         yield return Press(Key.Escape);
         Check(FindButton("Close")==null,"Escape closes instructions.");
@@ -97,6 +111,24 @@ public sealed class PresentationVerification : MonoBehaviour
         Check(UI.State==GamePresentation.ScreenState.Paused && Time.timeScale==0,"Escape opens pause and stops time.");
         InspectChinese("05-pause");
         position=player.transform.position;int before=attacks;float time=UI.RunSeconds;
+        yield return Click("Sound settings");
+        yield return Press(Key.W);yield return Press(Key.I);
+        Check(UI.State==GamePresentation.ScreenState.SoundSettings && GamePresentation.BlocksGameplay &&
+            Time.timeScale==0 && UI.RunSeconds==time && player.transform.position==position,
+            "Sound settings keep the expedition paused and block controls.");
+        yield return Press(Key.Escape);
+        Check(UI.State==GamePresentation.ScreenState.Paused && Time.timeScale==0,"Closing sound settings returns to pause.");
+        yield return Click("Pause handbook");
+        var equippedGuide=UI.GetComponentsInChildren<Text>().Single(t=>t.name=="Weapon guide").text;
+        Check(UI.State==GamePresentation.ScreenState.Handbook && equippedGuide.StartsWith("重斧") && !equippedGuide.Contains("猎剑"),"Pause handbook shows the equipped axe.");
+        InspectChinese("05-handbook");
+        yield return Press(Key.I);yield return Press(Key.W);yield return Press(Key.M);
+        Check(UI.State==GamePresentation.ScreenState.Handbook && GamePresentation.BlocksGameplay &&
+            Vector3.Distance(position,player.transform.position)<.001f && Time.timeScale==0 && UI.RunSeconds==time,"Handbook blocks gameplay and pause shortcuts.");
+        yield return Click("Close");
+        Check(UI.State==GamePresentation.ScreenState.Paused && Time.timeScale==0,"Handbook back button returns to pause.");
+        yield return Click("Pause handbook");yield return Press(Key.Escape);
+        Check(UI.State==GamePresentation.ScreenState.Paused && Time.timeScale==0,"Escape from handbook returns to pause.");
         yield return Press(Key.W);yield return Press(Key.Space);
         InputSystem.QueueStateEvent(mouse,new MouseState{buttons=1,position=new Vector2(60,200)});yield return null;
         InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(60,200)});yield return new WaitForSecondsRealtime(.2f);
@@ -110,8 +142,13 @@ public sealed class PresentationVerification : MonoBehaviour
         var inventory=player.GetComponent<PlayerInventory>();
         var potion=AssetDatabase.LoadAssetAtPath<HealingItemData>(AssetDatabase.GUIDToAssetPath(AssetDatabase.FindAssets("t:HealingItemData")[0]));
         inventory.TryAdd(potion,1,out _);UI.ShowInventory();
+        var labels=UI.GetComponentsInChildren<Text>(true);
+        var hpText=labels.Single(t=>t.name=="Health value");
+        var lootText=labels.Single(t=>t.name=="Loot");
+        Check(hpText.text=="70 / 100" && lootText.text.EndsWith("药水  01"),"HUD reflects damage and pickup during pause.");
         InspectChinese("06-inventory");
         yield return Click("Slot 0");
+        Check(hpText.text=="100 / 100" && lootText.text.EndsWith("药水  00"),"HUD reflects potion use and healing during pause.");
         Check(health.CurrentHealth==100 && inventory.GetTotalQuantity(potion)==0,"Potion button consumes one potion and restores health.");
         yield return Press(Key.I);
         Check(UI.State==GamePresentation.ScreenState.Playing,"I closes inventory and resumes.");
@@ -134,14 +171,49 @@ public sealed class PresentationVerification : MonoBehaviour
         InspectChinese("08-defeat");
         yield return Press(Key.F9);
         Check(health.IsDead && MatchResult.HasEnded,"Checkpoint input cannot revive an ended match.");
+        var expectedReturn = PlayFabAuthentication.Instance.IsSignedIn ? GamePresentation.ScreenState.LevelSelect : GamePresentation.ScreenState.Menu;
         yield return Click("Menu");yield return new WaitForSecondsRealtime(.5f);
-        Check(UI.State==GamePresentation.ScreenState.Menu && Time.timeScale==1,"Result menu button restores main menu and normal time.");
+        Check(UI.State==expectedReturn && Time.timeScale==1 &&
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene().name=="MainMenu",
+            "Result menu button restores the account-appropriate screen and normal time.");
         Check(errors==0,"No runtime errors or exceptions.");
         checks.Add("DONE | Presentation interaction verification complete.");File.WriteAllLines("Logs/presentation-verification.txt",checks);
         InputSystem.RemoveDevice(keyboard);InputSystem.RemoveDevice(mouse);
         EditorApplication.isPlaying=false;
     }
     private void OnDestroy()=>Application.logMessageReceived-=OnLog;
+
+    private IEnumerator VerifySoundSettings()
+    {
+        const string pref = GamePresentation.MasterVolumeKey;
+        bool existed = PlayerPrefs.HasKey(pref);
+        int original = PlayerPrefs.GetInt(pref);
+        float previousVolume = AudioListener.volume;
+        try
+        {
+            AudioListener.volume = 1f;
+            yield return Click("Sound settings");
+            Check(UI.State==GamePresentation.ScreenState.SoundSettings && !FindButton("Volume up").interactable,
+                "Master volume starts at its upper limit.");
+            for (int i=0;i<10;i++) yield return Click("Volume down");
+            var value=UI.GetComponentsInChildren<Text>().Single(t=>t.name=="Volume value");
+            Check(AudioListener.volume==0 && !FindButton("Volume down").interactable && value.text=="静音",
+                "Minimum master volume mutes the listener and disables lowering.");
+            yield return Click("Volume up");
+            Check(Mathf.Approximately(AudioListener.volume,.1f) && value.text=="10%" && PlayerPrefs.GetInt(pref)==1,
+                "Raising from mute applies ten percent and saves the level.");
+            InspectChinese("02-sound");
+            yield return Click("Close");
+            Check(UI.State==GamePresentation.ScreenState.Menu,"Closing sound settings returns to the main menu.");
+        }
+        finally
+        {
+            if (existed) PlayerPrefs.SetInt(pref,original);
+            else PlayerPrefs.DeleteKey(pref);
+            PlayerPrefs.Save();
+            AudioListener.volume=previousVolume;
+        }
+    }
 
     private void InspectChinese(string screen)
     {

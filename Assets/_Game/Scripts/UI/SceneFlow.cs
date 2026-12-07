@@ -35,8 +35,9 @@ namespace AbyssHunter.UI
             if (UnityEditor.SessionState.GetBool("AbyssHunter.LocalVerification", false)) return true;
 #elif DEVELOPMENT_BUILD
             // Existing explicit, development-only bundle regression. No release bypass.
-            foreach (var arg in System.Environment.GetCommandLineArgs())
-                if (arg.StartsWith("--inventory-report=", System.StringComparison.Ordinal)) return true;
+            if (!AbyssHunter.Inventory.InventoryBundleVerification.CampaignRequested)
+                foreach (var arg in System.Environment.GetCommandLineArgs())
+                    if (arg.StartsWith("--inventory-report=", System.StringComparison.Ordinal)) return true;
 #endif
             return PlayFabAuthentication.Instance.IsSignedIn && level.IsUnlocked;
         }

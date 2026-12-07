@@ -30,6 +30,7 @@ namespace AbyssHunter.Combat
             meleeAttack.BoltReleased += PlayBowstring;
             meleeAttack.HitConfirmed += PlayHit;
             health.Damaged += PlayHurt;
+            health.PerfectDodged += PlayPerfectDodge;
         }
 
         private void OnDisable()
@@ -38,6 +39,7 @@ namespace AbyssHunter.Combat
             meleeAttack.BoltReleased -= PlayBowstring;
             meleeAttack.HitConfirmed -= PlayHit;
             health.Damaged -= PlayHurt;
+            health.PerfectDodged -= PlayPerfectDodge;
         }
 
         private void PlaySwing()
@@ -46,6 +48,7 @@ namespace AbyssHunter.Combat
         }
 
         private void PlayBowstring() => CombatSfx.PlayBowstring(audioSource);
+        private void PlayPerfectDodge() => CombatSfx.PlayPerfectDodge(audioSource);
 
         private void PlayHit(bool killedTarget)
         {

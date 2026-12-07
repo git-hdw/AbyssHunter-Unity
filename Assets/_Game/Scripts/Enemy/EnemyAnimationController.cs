@@ -19,6 +19,11 @@ namespace AbyssHunter.Enemy
         private NavMeshAgent agent;
         private EnemyController controller;
         private Health health;
+        private Renderer blade;
+        private MaterialPropertyBlock bladeProperties;
+        private Color bladeColor;
+        private bool bladeHighlighted;
+        private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
         private void Awake()
         {
@@ -29,6 +34,20 @@ namespace AbyssHunter.Enemy
             if (animator == null)
             {
                 animator = GetComponentInChildren<Animator>();
+            }
+            if (animator != null && !controller.IsHeavy && GetComponent<RiftCaster>() == null)
+            {
+                foreach (var bone in animator.GetComponentsInChildren<Transform>(true))
+                {
+                    if (bone.name != "右手武器") continue;
+                    blade = bone.GetComponentInChildren<Renderer>(true);
+                    break;
+                }
+                if (blade != null && blade.sharedMaterial.HasProperty(BaseColor))
+                {
+                    bladeProperties = new MaterialPropertyBlock();
+                    bladeColor = blade.sharedMaterial.GetColor(BaseColor);
+                }
             }
         }
 
@@ -48,6 +67,7 @@ namespace AbyssHunter.Enemy
 
         private void OnDisable()
         {
+            EndBladeCue();
             if (animator != null) animator.speed = 1;
             controller.Attacked -= PlayAttack;
             health.Damaged -= PlayHit;
@@ -60,6 +80,7 @@ namespace AbyssHunter.Enemy
             {
                 return;
             }
+            if (bladeHighlighted && !controller.BladeCommitted) EndBladeCue();
 
             if (!health.IsDead && controller.IsHeavyAttacking)
             {
@@ -83,12 +104,36 @@ namespace AbyssHunter.Enemy
 
             Vector3 velocity = agent.velocity;
             velocity.y = 0f;
-            animator.SetFloat(SpeedHash, velocity.magnitude);
+            animator.SetFloat(SpeedHash, controller.Rusher != null && controller.Rusher.Rushing ? 5f : velocity.magnitude);
         }
 
         private void PlayAttack()
         {
+            if (controller.BladeCommitted && animator != null)
+            {
+                bladeHighlighted = true;
+                TintBlade(new Color(4f, 1.3f, .25f));
+                animator.speed = .7f;
+                animator.CrossFadeInFixedTime("Base Layer.Melee_2H_Attack", .04f, 0, 0);
+                return;
+            }
             animator?.SetTrigger(AttackHash);
+        }
+
+        private void EndBladeCue()
+        {
+            if (!bladeHighlighted) return;
+            bladeHighlighted = false;
+            if (animator != null) animator.speed = 1;
+            TintBlade(bladeColor);
+        }
+
+        private void TintBlade(Color color)
+        {
+            if (bladeProperties == null || blade == null) return;
+            blade.GetPropertyBlock(bladeProperties);
+            bladeProperties.SetColor(BaseColor, color);
+            blade.SetPropertyBlock(bladeProperties);
         }
 
         private void PlayHit()

@@ -1,4 +1,6 @@
 using AbyssHunter.Combat;
+using AbyssHunter.Save;
+using AbyssHunter.World;
 using UnityEngine;
 using UnityEngine.UI;
 using static AbyssHunter.UI.PresentationTheme;
@@ -94,13 +96,60 @@ namespace AbyssHunter.UI
             {
                 var level = LevelCatalog.All[i];
                 bool unlocked = SceneFlow.CanEnter(level);
-                var button = Button(modal,"Level " + level.Id,level.Title,370,390+i*110,860,()=>EnterLevel(level),unlocked);
+                float x = 370 + (i % 3) * 292;
+                float y = 367 + (i / 3) * 111;
+                var button = Button(modal,"Level " + level.Id,level.Title,x,y,272,()=>EnterLevel(level),unlocked);
                 button.interactable = unlocked;
                 float best = PlayFabAuthentication.Instance.Progress?.BestSeconds(level.Id) ?? 0;
-                Label(modal,"Level detail",!unlocked ? "成功撤离「沉没遗迹追猎」后解锁" : best > 0 ? "已通关 · 最佳用时 " + FormatTime(best) : "可以出发 · 尚未通关",370,448+i*110,860,30,18,Muted);
+                Label(modal,"Level detail",!unlocked ? $"成功撤离「{LevelCatalog.Find(level.Prerequisite)?.Title}」后解锁" : best > 0 ? "已通关 · 最佳用时 " + FormatTime(best) : "可以出发 · 尚未通关",x,y+58,272,36,18,Muted);
             }
-            Label(modal,"ProfileNotice",PlayFabAuthentication.Instance.Progress?.Notice ?? "记录仅保存在当前电脑，换电脑需要重新解锁。",370,590,860,40,17,Gold);
-            Button(modal,"BackToMenu","返回主菜单",370,665,860,()=>{ClearModal();State=ScreenState.Menu;});
+            Label(modal,"ProfileNotice",PlayFabAuthentication.Instance.Progress?.Notice ?? "记录仅保存在当前电脑，换电脑需要重新解锁。",370,622,860,36,17,Gold);
+            var progress = PlayFabAuthentication.Instance.Progress;
+            if (progress != null)
+                Button(modal,"Camp",$"营地训练  /  碎片 {progress.BankedShards}",370,665,510,ShowCamp);
+            Button(modal,"BackToMenu","返回主菜单",progress == null ? 370 : 900,665,progress == null ? 860 : 330,()=>{ClearModal();State=ScreenState.Menu;});
+        }
+
+        private void ShowCamp()
+        {
+            if (State != ScreenState.LevelSelect && State != ScreenState.Camp) return;
+            var progress = PlayFabAuthentication.Instance.Progress;
+            if (progress == null) { ShowLevels(); return; }
+            ClearModal();
+            State = ScreenState.Camp;
+            modal = Overlay("归途营地", "成功撤离后，点亮信标剩下的碎片会带回营地。");
+            int rank = progress.VitalityRank;
+            bool mastered = rank == AccountProgress.MaximumVitalityRank;
+            Label(modal,"Treasury",$"营地碎片    {progress.BankedShards}",370,360,860,52,26,Gold);
+            Label(modal,"Vitality",$"体魄    {rank} / {AccountProgress.MaximumVitalityRank} 级",370,423,400,44,24,White);
+            string benefit = $"出征生命上限 +{rank * AccountProgress.VitalityPerRank}";
+            if (!mastered) benefit += $"    →    下一级 +{(rank + 1) * AccountProgress.VitalityPerRank}";
+            Label(modal,"Benefit",benefit,370,472,405,76,18,Muted,TextAnchor.UpperLeft);
+            Label(modal,"CampNotice",progress.Notice ?? "",370,651,500,74,17,Gold);
+            string offer = mastered ? "体魄已练至满级" : $"训练体魄  /  {progress.VitalityCost} 枚碎片";
+            var train = Button(modal,"TrainVitality",offer,370,564,390,() =>
+            {
+                if (State != ScreenState.Camp || PlayFabAuthentication.Instance.Progress != progress) return;
+                progress.TrainVitality(rank);
+                ShowCamp();
+            });
+            train.interactable = !mastered && progress.BankedShards >= progress.VitalityCost;
+            int skill = progress.RekindleRank;
+            bool skillMax = skill == AccountProgress.MaximumRekindleRank;
+            Label(modal,"Rekindle",$"回烬    {skill} / {AccountProgress.MaximumRekindleRank} 级",817,423,413,44,24,White);
+            int previewRank = skill == 0 ? 1 : 2;
+            string technique = $"按 F 后 {LastLight.RekindleWindow:0.0} 秒内挡下攻击，回复 {LastLight.RekindleRefund(previewRank)} 点灯火。";
+            if (previewRank == 2) technique += $"护焰冷却缩短 {LastLight.MasteryCooldownReduction:0.0} 秒。";
+            Label(modal,"RekindleBenefit",(skill == 1 ? "下一级：" : "") + technique,817,472,413,80,18,Muted,TextAnchor.UpperLeft);
+            string action = skillMax ? "回烬已精通" : $"{(skill == 0 ? "习得回烬" : "精通回烬")}  /  {progress.RekindleCost} 枚碎片";
+            var learn = Button(modal,"TrainRekindle",action,817,564,413,() =>
+            {
+                if (State != ScreenState.Camp || PlayFabAuthentication.Instance.Progress != progress) return;
+                progress.TrainRekindle(skill);
+                ShowCamp();
+            });
+            learn.interactable = !skillMax && progress.BankedShards >= progress.RekindleCost;
+            Button(modal,"LeaveCamp","返回选关",900,665,330,ShowLevels);
         }
         private void EnterLevel(LevelDefinition level)
         {
@@ -112,7 +161,7 @@ namespace AbyssHunter.UI
             if (previousModal) previousModal.gameObject.SetActive(false);
             State = ScreenState.WeaponSelect;
             modal = Overlay("选择出战武器", level.Title + "  /  选定即出发，本次远征全程使用同一把武器。");
-            Button(modal, "Equip Sword", "1    猎剑      /      快速挥砍", 370, 378, 860, () => DepartWith(HunterWeapon.Sword));
+            Button(modal, "Equip Sword", "1    猎剑      /      左键三连击，按住右键蓄力，松开重斩", 370, 378, 860, () => DepartWith(HunterWeapon.Sword));
             Button(modal, "Equip Axe", "2    重斧      /      双手横扫", 370, 456, 860, () => DepartWith(HunterWeapon.Axe));
             Button(modal, "Equip Crossbow", "3    轻弩      /      远程单发", 370, 534, 860, () => DepartWith(HunterWeapon.Crossbow));
             Button(modal, "WeaponBack", "返回", 370, 656, 270, BackFromWeapons);

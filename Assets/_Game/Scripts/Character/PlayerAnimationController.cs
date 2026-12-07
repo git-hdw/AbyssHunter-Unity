@@ -21,6 +21,7 @@ namespace AbyssHunter.Character
         private PlayerMovement movement;
         private PlayerMeleeAttack meleeAttack;
         private Health health;
+        private bool posingCharge;
 
         private void Awake()
         {
@@ -61,12 +62,26 @@ namespace AbyssHunter.Character
             Vector3 velocity = characterController.velocity;
             velocity.y = 0f;
             animator.SetFloat(SpeedHash, velocity.magnitude);
+            if (meleeAttack.IsCharging)
+            {
+                animator.PlayInFixedTime("Base Layer.SwordSweep", 0, meleeAttack.ChargeProgress * PlayerMeleeAttack.HeavyWindupPose);
+                posingCharge = true;
+            }
+            else if (posingCharge)
+            {
+                posingCharge = false;
+                if (!health.IsDead && !movement.IsDodging) animator.CrossFadeInFixedTime("Base Layer.Idle_A", .06f);
+            }
         }
 
         private void PlayAttack()
         {
-            if (meleeAttack.UsesCrossbow) animator.CrossFadeInFixedTime("Base Layer.CrossbowShot", .035f, 0, 0);
+            posingCharge = false;
+            if (meleeAttack.IsHeavySwing) animator.PlayInFixedTime("Base Layer.SwordSweep", 0, PlayerMeleeAttack.HeavyWindupPose);
+            else if (meleeAttack.UsesCrossbow) animator.CrossFadeInFixedTime("Base Layer.CrossbowShot", .035f, 0, 0);
             else if (meleeAttack.UsesAxe) animator.CrossFadeInFixedTime("Base Layer.AxeSweep", .04f, 0, 0);
+            else if (meleeAttack.SwordStep == 2) animator.CrossFadeInFixedTime("Base Layer.SwordSweep", .04f, 0, 0);
+            else if (meleeAttack.SwordStep == 3) animator.CrossFadeInFixedTime("Base Layer.SwordThrust", .04f, 0, 0);
             else animator?.SetTrigger(AttackHash);
         }
 
@@ -78,6 +93,7 @@ namespace AbyssHunter.Character
 
         private void PlayHit()
         {
+            posingCharge = false;
             if (!health.IsDead)
             {
                 animator?.SetTrigger(HitHash);

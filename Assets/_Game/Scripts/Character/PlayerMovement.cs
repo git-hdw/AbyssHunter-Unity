@@ -18,6 +18,8 @@ namespace AbyssHunter.Character
         [SerializeField, Min(0f)] private float dodgeSpeed = 12f;
         [SerializeField, Min(0.01f)] private float dodgeDuration = 0.2f;
         [SerializeField, Min(0.01f)] private float dodgeCooldown = 0.8f;
+        [SerializeField, Min(0f)] private float dodgeInputBuffer = 0.15f;
+        private const float PerfectDodgeWindow = .12f;
 
         [Header("Gravity")]
         [SerializeField] private float gravity = -20f;
@@ -30,10 +32,13 @@ namespace AbyssHunter.Character
         private Health health;
         private Vector3 spawnPosition;
         private Vector3 lastMoveDirection;
+        private Vector3 dodgeDirection;
         private float verticalVelocity;
         private float dodgeEndTime;
+        private float dodgeTravelRemaining;
         private float nextDodgeTime;
         private bool isDodging;
+        private float queuedDodgeUntil = float.NegativeInfinity;
 
         public event Action DodgeStarted;
         public bool IsDodging => isDodging;
@@ -56,7 +61,16 @@ namespace AbyssHunter.Character
 
         private void Update()
         {
-            if (AbyssHunter.UI.GamePresentation.BlocksGameplay || (health != null && health.IsDead)) return;
+            if ((health != null && health.IsDead) || AbyssHunter.UI.MatchResult.HasEnded)
+            {
+                ResetDodge();
+                return;
+            }
+            if (AbyssHunter.UI.GamePresentation.BlocksGameplay)
+            {
+                queuedDodgeUntil = float.NegativeInfinity;
+                return;
+            }
             if (transform.position.y < fallThreshold)
             {
                 RespawnAfterFall();
@@ -71,8 +85,10 @@ namespace AbyssHunter.Character
                 lastMoveDirection = moveDirection;
             }
 
-            if (!isDodging && ReadDodgeInput() && Time.time >= nextDodgeTime)
+            if (ReadDodgeInput()) queuedDodgeUntil = Time.time + dodgeInputBuffer;
+            if (!isDodging && Time.time <= queuedDodgeUntil && Time.time >= nextDodgeTime)
             {
+                queuedDodgeUntil = float.NegativeInfinity;
                 StartDodge();
             }
 
@@ -84,7 +100,7 @@ namespace AbyssHunter.Character
                 return;
             }
 
-            Move(moveDirection, moveSpeed);
+            Move(moveDirection, attack != null && attack.IsCharging ? moveSpeed * .45f : moveSpeed, Time.deltaTime);
             if (attack == null || !attack.HoldsAttackFacing) Rotate(moveDirection);
         }
 
@@ -141,26 +157,31 @@ namespace AbyssHunter.Character
             verticalVelocity += gravity * Time.deltaTime;
         }
 
-        private void Move(Vector3 moveDirection, float speed)
+        private void Move(Vector3 moveDirection, float speed, float horizontalTime)
         {
-            Vector3 velocity = moveDirection * speed;
-            velocity.y = verticalVelocity;
-            characterController.Move(velocity * Time.deltaTime);
+            Vector3 displacement = moveDirection * speed * horizontalTime;
+            displacement.y = verticalVelocity * Time.deltaTime;
+            characterController.Move(displacement);
         }
 
         private void StartDodge()
         {
             isDodging = true;
+            dodgeDirection = lastMoveDirection.normalized;
+            dodgeTravelRemaining = dodgeDuration;
             dodgeEndTime = Time.time + dodgeDuration;
             nextDodgeTime = Time.time + dodgeCooldown;
-            health?.SetInvulnerable(true);
+            health?.BeginDodge(Mathf.Min(PerfectDodgeWindow, dodgeDuration));
             DodgeStarted?.Invoke();
         }
 
         private void UpdateDodge()
         {
-            Move(lastMoveDirection, dodgeSpeed);
-            Rotate(lastMoveDirection);
+            // The input frame moves immediately, so cap travel separately from the invulnerability timer.
+            float travelStep = Mathf.Min(Time.deltaTime, dodgeTravelRemaining);
+            Move(dodgeDirection, dodgeSpeed, travelStep);
+            Rotate(dodgeDirection);
+            dodgeTravelRemaining -= travelStep;
 
             if (Time.time >= dodgeEndTime)
             {
@@ -171,6 +192,13 @@ namespace AbyssHunter.Character
 
         private void OnDisable()
         {
+            ResetDodge();
+        }
+
+        private void ResetDodge()
+        {
+            queuedDodgeUntil = float.NegativeInfinity;
+            isDodging = false;
             health?.SetInvulnerable(false);
         }
 
@@ -181,8 +209,7 @@ namespace AbyssHunter.Character
             characterController.enabled = true;
 
             verticalVelocity = 0f;
-            isDodging = false;
-            health?.SetInvulnerable(false);
+            ResetDodge();
         }
 
         private void Rotate(Vector3 moveDirection)

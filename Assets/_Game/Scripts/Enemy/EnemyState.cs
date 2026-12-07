@@ -7,6 +7,7 @@ namespace AbyssHunter.Enemy
         Attack,
         Windup,
         Strike,
-        Recovery
+        Recovery,
+        Retreat
     }
 }

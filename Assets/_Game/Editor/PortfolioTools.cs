@@ -83,8 +83,11 @@ namespace AbyssHunter.EditorTools
                 var licenses = Path.Combine(output,"素材许可"); Directory.CreateDirectory(licenses);
                 File.Copy("Assets/KayKit/Characters/Adventurers/License.txt",Path.Combine(licenses,"KayKit-Adventurers.txt"),true);
                 File.Copy("Assets/KayKit/Characters/Skeletons/License.txt",Path.Combine(licenses,"KayKit-Skeletons.txt"),true);
+                File.Copy("Assets/ThirdParty/KayKitDungeon/LICENSE.txt", Path.Combine(licenses,"KayKit-Dungeon.txt"), true);
                 File.Copy("Docs/character-models.md",Path.Combine(licenses,"角色素材说明.md"),true);
                 File.Copy("CHANGELOG.md",Path.Combine(output,"更新记录.md"),true);
+                string notes = "Docs/releases/v" + PlayerSettings.bundleVersion + ".md";
+                if (File.Exists(notes)) File.Copy(notes, Path.Combine(output, "版本说明.md"), true);
             }
         }
     }

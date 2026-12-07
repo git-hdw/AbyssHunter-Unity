@@ -15,6 +15,21 @@ MonoBehaviour:
   m_GroupName: Default Local Group
   m_GUID: 38e34a6e80700b645a1c771c03b83ddf
   m_SerializeEntries:
+  - m_GUID: 1808b1064ffacca41801365fe845b674
+    m_Address: GraveSummoner
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 63ab30e96a3934b4ab6e98b5cfb369bf
+    m_Address: FungalRusher
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 849d38a4d706e4b46a00649fe8cbe5dc
+    m_Address: TempleShieldbearer
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 9812788000cbd1c4d98d39bfcde56494
     m_Address: RiftCaster
     m_ReadOnly: 0
